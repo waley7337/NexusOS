@@ -75,5 +75,7 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - run: npm run typecheck:test
+      - run: npm run lint -- --max-warnings 0
       - run: npm test
       - run: npm run build
