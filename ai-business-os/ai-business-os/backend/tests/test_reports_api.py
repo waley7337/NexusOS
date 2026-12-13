@@ -195,4 +195,91 @@ class TestReportsTenantIsolation:
             v["count"] for v in summary_a["finance"]["invoicesByStatus"].values()
         )
         assert invoices_a == 1
+        assert summary_a["finance"]["invoicesByStatus"]["draft"]["totalAmount"] == "500.00"
         assert summary_b["finance"]["invoicesByStatus"] == {}
+
+    def test_no_cross_tenant_leakage_in_payments_pipeline_and_stock(self, client: TestClient):
+        """Every tenant-scoped figure in the summary, not only customers and
+        invoices: completed payments, open leads, open deals and low stock.
+
+        Without this, removing `company_id` from any of those four queries in
+        app/api/v1/reports.py left the whole suite green (mutation-tested)."""
+        user_a = _register(client, "rt-all-a")
+        user_b = _register(client, "rt-all-b")
+        h = user_a["headers"]
+
+        customer_id = _make_customer(client, h)
+
+        # Completed payment of 25.00 against a sent invoice.
+        inv = client.post(
+            _INVOICES,
+            headers=h,
+            json={
+                "customerId": customer_id,
+                "invoiceNumber": f"INV-{os.urandom(4).hex()}",
+                "issueDate": date.today().isoformat(),
+                "dueDate": (date.today() + timedelta(days=30)).isoformat(),
+                "currency": "USD",
+                "items": [{"description": "Test", "quantity": 1, "unitPrice": "100.00"}],
+            },
+        )
+        assert inv.status_code == 201, inv.text
+        invoice_id = inv.json()["data"]["id"]
+        sent = client.post(f"{_INVOICES}/{invoice_id}/send", headers=h)
+        assert sent.status_code == 200, sent.text
+        paid = client.post(
+            f"{_INVOICES}/{invoice_id}/payments",
+            headers={**h, "Idempotency-Key": f"rpt-{os.urandom(6).hex()}"},
+            json={
+                "amount": "25.00",
+                "currency": "USD",
+                "paymentDate": date.today().isoformat(),
+                "paymentMethod": "bank_transfer",
+            },
+        )
+        assert paid.status_code == 201, paid.text
+
+        # One open lead, and one open deal on it.
+        lead = client.post("/api/v1/crm/leads", headers=h, json={"customerId": customer_id})
+        assert lead.status_code == 201, lead.text
+        deal = client.post(
+            "/api/v1/crm/deals",
+            headers=h,
+            json={"leadId": lead.json()["data"]["id"], "value": "1000.00"},
+        )
+        assert deal.status_code == 201, deal.text
+
+        # One stock row at quantity 0 <= minimum 0 (low stock).
+        product = client.post(
+            "/api/v1/inventory/products",
+            headers=h,
+            json={"sku": f"SKU-{os.urandom(3).hex()}", "name": "Isolation probe"},
+        )
+        assert product.status_code == 201, product.text
+        warehouse = client.post(
+            "/api/v1/inventory/warehouses", headers=h, json={"name": f"WH-{os.urandom(3).hex()}"}
+        )
+        assert warehouse.status_code == 201, warehouse.text
+        stock = {
+            "productId": product.json()["data"]["id"],
+            "warehouseId": warehouse.json()["data"]["id"],
+        }
+        for delta in ("1", "-1"):
+            adjusted = client.post(
+                "/api/v1/inventory/stock/adjust",
+                headers=h,
+                json={**stock, "delta": delta, "reason": "isolation test"},
+            )
+            assert adjusted.status_code in (200, 201), adjusted.text
+
+        summary_a = client.get(_SUMMARY, headers=h).json()["data"]
+        summary_b = client.get(_SUMMARY, headers=user_b["headers"]).json()["data"]
+
+        assert summary_a["finance"]["paymentsCollected"] == {"count": 1, "netPaid": "25.00"}
+        assert summary_a["crm"]["openLeadCount"] == 1
+        assert summary_a["crm"]["openDealCount"] == 1
+        assert summary_a["inventory"]["lowStockCount"] == 1
+
+        assert summary_b["finance"]["paymentsCollected"] == {"count": 0, "netPaid": "0"}
+        assert summary_b["crm"] == {"customerCount": 0, "openLeadCount": 0, "openDealCount": 0}
+        assert summary_b["inventory"] == {"lowStockCount": 0}

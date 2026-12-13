@@ -118,7 +118,8 @@ class TestProviderStatus:
             # coroutine instead of a bool.
             mock_provider = MagicMock()
             mock_provider.is_available.return_value = False
-            mock_provider.model_name = "none"
+            # A configured model name must not leak while unavailable.
+            mock_provider.model_name = "gpt-4o-mini"
             mock_default.return_value = mock_provider
 
             res = client.get(f"{_BASE}/status", headers=_auth(session))
@@ -126,6 +127,7 @@ class TestProviderStatus:
         assert res.status_code == 200
         body = res.json()["data"]
         assert body["available"] is False
+        assert body["modelName"] == "none"
         # API key must not appear anywhere in the response.
         assert "api_key" not in res.text.lower()
         assert "OPENAI" not in res.text  # not the config key name either
@@ -594,6 +596,8 @@ class TestAgentOrchestration:
         # ... and the conversation still ends with a normal reply.
         assert result.reply == "Result based on tool error."
         assert result.provider_available is True
+        # A refused tool did not run, so it is not reported as made.
+        assert result.tool_calls_made == []
 
     @pytest.mark.asyncio
     async def test_provider_error_returns_safe_reply(self):
