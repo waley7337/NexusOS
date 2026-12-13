@@ -1,7 +1,7 @@
 import { Moon, Sun, type LucideIcon } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { discoverableNavItems, PALETTE_PAGES } from "@/constants/routes";
-import { useTheme } from "@/providers/theme-provider";
+import { useTheme } from "@/providers/theme-context";
 import { useAuthMe } from "@/hooks/usePermission";
 
 export interface CaptureAction {

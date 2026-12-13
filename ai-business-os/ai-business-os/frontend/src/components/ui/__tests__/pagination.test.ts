@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageWindow } from "../pagination";
+import { pageWindow } from "../page-window";
 
 describe("pageWindow", () => {
   it("shows all pages when few", () => {

@@ -1,0 +1,10 @@
+{
+  // Type-checks and lints the test files that tsconfig.json excludes from the
+  // app build. Used by `npm run typecheck:test` and by ESLint's type-aware rules.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vitest/globals", "@testing-library/jest-dom", "node"]
+  },
+  "include": ["src"],
+  "exclude": []
+}

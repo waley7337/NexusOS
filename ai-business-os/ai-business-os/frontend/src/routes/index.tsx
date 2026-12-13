@@ -1,5 +1,5 @@
 /** Application route table — lazy-loaded pages behind guards and error boundaries. */
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 import { createBrowserRouter } from "react-router-dom";
 import { AppLayout } from "@/layouts/AppLayout";
 import { AuthLayout } from "@/layouts/AuthLayout";
@@ -14,8 +14,7 @@ import {
 import { AnyPermissionRoute } from "@/routes/AnyPermissionRoute";
 import { PermissionRoute } from "@/routes/PermissionRoute";
 import { HrPermissionRoute } from "@/routes/HrPermissionRoute";
-import { RouteErrorBoundary } from "@/components/route-error-boundary";
-import { PageLoading } from "@/components/page-loading";
+import { AuthRoute } from "@/routes/AuthRoute";
 
 const LoginPage = lazy(() =>
   import("@/pages/auth/LoginPage").then((m) => ({ default: m.LoginPage })),
@@ -98,14 +97,6 @@ const BillingCheckoutReturnPage = lazy(() =>
     default: m.BillingCheckoutReturnPage,
   })),
 );
-
-function AuthRoute({ children }: { children: React.ReactNode }) {
-  return (
-    <RouteErrorBoundary>
-      <Suspense fallback={<PageLoading />}>{children}</Suspense>
-    </RouteErrorBoundary>
-  );
-}
 
 export const router = createBrowserRouter([
   {

@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { FileQuestion } from "lucide-react";
 import { ROUTES } from "@/constants/routes";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
 

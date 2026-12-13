@@ -13,7 +13,9 @@ export default tseslint.config(
       ecmaVersion: 2022,
       globals: globals.browser,
       parserOptions: {
-        projectService: true,
+        // tsconfig.json covers the app; tsconfig.test.json adds the test files
+        // that the app build excludes, so every linted file has a project.
+        project: ["./tsconfig.json", "./tsconfig.test.json"],
         tsconfigRootDir: import.meta.dirname,
       },
     },

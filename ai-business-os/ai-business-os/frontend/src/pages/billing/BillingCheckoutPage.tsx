@@ -8,7 +8,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
 import { CheckoutElementsProvider } from "@stripe/react-stripe-js/checkout";
 import { ApiRequestError } from "@/api/client";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { ErrorState } from "@/components/ui/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ROUTES } from "@/constants/routes";
@@ -112,7 +113,13 @@ export function BillingCheckoutPage() {
   });
 
   const price = plan ? findPlanPrice(plansQuery.data?.plans, plan) : undefined;
-  const appearance = useMemo(() => nexusStripeAppearance(), [sessionBoot?.clientSecret]);
+  // Built once per checkout session (Stripe Elements is mounted per client
+  // secret), from the theme's CSS variables at that moment.
+  const clientSecret = sessionBoot?.clientSecret;
+  const appearance = useMemo(
+    () => (clientSecret ? nexusStripeAppearance() : undefined),
+    [clientSecret],
+  );
 
   if (!canView) {
     return (
