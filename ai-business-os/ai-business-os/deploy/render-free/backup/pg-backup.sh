@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Logical backup of a NexusOS PostgreSQL database (Render or Railway).
+# Logical backup of a NexusOS PostgreSQL database (Render Postgres, or Neon if approved).
 #
 #   pg-backup.sh --label render  [--out DIR]
-#   pg-backup.sh --label railway [--out DIR]     # rollback dump (Railway -> Render)
+#   pg-backup.sh --label render-new [--out DIR]  # rollback dump of the new database
 #
 # Connection URL (never printed, never passed on a command line):
 #   $SOURCE_DATABASE_URL, or else the file ${SOURCE_DATABASE_URL_FILE:-~/.nexusos-secrets/<label>-db-url}
@@ -25,7 +25,7 @@ label=""; out=""
 while [ $# -gt 0 ]; do case "$1" in
   --label) label="$2"; shift 2 ;; --out) out="$2"; shift 2 ;;
   -h|--help) sed -n '2,25p' "$0"; exit 0 ;; *) die "unknown argument $1" ;; esac; done
-[[ "$label" =~ ^[a-z0-9-]+$ ]] || die "--label is required (e.g. render, railway)"
+[[ "$label" =~ ^[a-z0-9-]+$ ]] || die "--label is required (e.g. render, render-new, neon)"
 command -v docker >/dev/null || die "docker is required"
 
 load_url SOURCE_DATABASE_URL "${SOURCE_DATABASE_URL_FILE:-$HOME/.nexusos-secrets/$label-db-url}"

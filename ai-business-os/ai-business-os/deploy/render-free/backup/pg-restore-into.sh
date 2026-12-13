@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Restores a VERIFIED pg-backup.sh backup into a real target database.
-# Used for the cutover (Render -> Railway) and for rollback (Railway -> Render).
+# Used for the cutover (old Render DB -> new database) and for rollback.
 # Run pg-restore-test.sh on the same backup first; this script refuses to run
 # if the checksum does not match.
 #
-#   pg-restore-into.sh <backup-dir> --target railway --confirm railway [--replace]
+#   pg-restore-into.sh <backup-dir> --target render-new --confirm render-new [--replace]
 #
 # Target URL (never printed): $TARGET_DATABASE_URL, or the chmod-600 file
 #   ${TARGET_DATABASE_URL_FILE:-~/.nexusos-secrets/<target>-target-db-url}
-# Default: the target's public schema must be EMPTY (fresh Railway Postgres).
+# Default: the target's public schema must be EMPTY (a freshly created database).
 # --replace: for rollback into a database that already has data. Takes a
 #   safety backup of the target first (pg-backup.sh, label <target>-pre-replace),
 #   then drops and recreates schema public, then restores.
@@ -58,4 +58,4 @@ if diff -u "$dir/rowcounts.txt" "$work/actual"; then log "row counts match ($tab
 rev="$(scalar 'select version_num from alembic_version')"
 [ "$rev" = "$alembic_revision" ] || die "alembic revision on target is $rev, expected $alembic_revision"
 log "restore into $target OK: alembic $rev, users=$users companies=$companies"
-echo "Next: deploy the backend (its pre-deploy runs 'alembic upgrade head'), then run the acceptance checklist."
+echo "Next: deploy the backend (bin/start runs 'alembic upgrade head' when MIGRATE_ON_START=true), then run the acceptance checklist."

@@ -30,7 +30,7 @@ load_url() {
   url="${url/postgresql+asyncpg:\/\//postgresql://}"
   case "$url" in postgres://*|postgresql://*) ;; *) die "URL must start with postgres:// or postgresql://" ;; esac
   export PGURL="$url"
-  # Remote managed databases (Render external URL, Railway TCP proxy) need TLS.
+  # Remote managed databases (Render external URL, Neon) need TLS.
   if [[ "$url" != *sslmode=* ]] && [ -z "${PGSSLMODE:-}" ]; then export PGSSLMODE=require; fi
 }
 

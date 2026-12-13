@@ -13,8 +13,9 @@
 # transactional, so a failed Alembic revision rolls back cleanly.
 #
 # Cost on a free instance: this runs on EVERY start, including each wake
-# from spin-down. At head, `alembic upgrade head` is a version check (one
-# query); measured cost is in deploy/render-free/LIMITATIONS.md.
+# from spin-down. At head, `alembic upgrade head` changes nothing (one
+# version query), but at 0.1 CPU the Python imports dominate: measured about
+# 12 s for alembic and 18 s for the seed (deploy/render-free/LIMITATIONS.md).
 # Never prints DATABASE_URL.
 set -eu
 cd /app

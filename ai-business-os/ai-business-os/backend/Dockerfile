@@ -23,9 +23,9 @@ EXPOSE 8000
 
 # Liveness only (no database dependency), so a database blip does not mark
 # the API unhealthy (and, on a scale-to-zero database such as Neon, so health
-# probes never wake the database). Readiness is /api/v1/ready. Render ignores
-# Docker HEALTHCHECK and uses healthCheckPath from render.yaml; this one is
-# for docker/compose runs.
+# probes never wake the database). Readiness is /api/v1/ready. Render's
+# health checks are configured by healthCheckPath in render.yaml; Render's
+# docs do not mention Docker HEALTHCHECK, so this one is for docker/compose.
 HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
   CMD python -c "import os,sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/api/v1/health' % os.environ.get('PORT','8000'), timeout=2).status == 200 else 1)"
 

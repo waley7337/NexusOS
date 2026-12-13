@@ -127,9 +127,9 @@ class Settings(BaseSettings):
 
     # --- Redis ---
     REDIS_URL: RedisDsn = Field(default=RedisDsn("redis://localhost:6379/0"))
-    # Rate-limiter client timeouts. 1s suits a same-region private network
-    # (Render Key Value internal URL); a TLS endpoint across the internet
-    # (Upstash `rediss://`) may need ~2s for the first handshake. On timeout
+    # Rate-limiter client timeouts. 1s suits a same-region private network;
+    # a TLS endpoint across the internet (Upstash `rediss://`, the production
+    # setup in deploy/render-free) may need ~2s for the first handshake. On timeout
     # the limiter fails open, so a too-small value silently disables it.
     REDIS_SOCKET_TIMEOUT_SECONDS: float = 1.0
     REDIS_CONNECT_TIMEOUT_SECONDS: float = 1.0
