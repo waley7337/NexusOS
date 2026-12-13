@@ -36,7 +36,8 @@ export async function getDashboard(): Promise<DashboardSnapshot> {
 
 /**
  * Tenant-scoped operational KPIs for the dashboard Operations panel.
- * Calls GET /api/v1/dashboard/metrics — requires authentication only.
+ * Calls GET /api/v1/dashboard/metrics. Sections the user may not see are
+ * omitted by the API (see DashboardMetrics).
  * Returns null if the user is not authenticated or the endpoint errors.
  */
 export async function getDashboardMetrics(): Promise<DashboardMetrics> {
