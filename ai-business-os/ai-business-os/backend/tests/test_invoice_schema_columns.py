@@ -5,7 +5,7 @@ Root cause (local/dev, 2026-10-15): alembic_version stamped to orphan revision
 `d1e2f3a4b5c6` never applied. Invoice ORM queries then failed with
 `UndefinedColumn: column invoices.sent_at does not exist`.
 
-Healthy environments are at head `c6d7e8f9a0b1` with both columns present.
+Healthy environments are at head `d7e8f9a0b1c2` with both columns present.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from sqlalchemy.pool import NullPool
 from app.models.finance import Invoice
 
 TEST_DB = os.environ.get("TEST_DATABASE_URL", os.environ["DATABASE_URL"])
-EXPECTED_ALEMBIC_HEAD = "c6d7e8f9a0b1"
+EXPECTED_ALEMBIC_HEAD = "d7e8f9a0b1c2"
 REQUIRED_INVOICE_COLUMNS = frozenset({"sent_at", "voided_at"})
 
 pytestmark = pytest.mark.skipif(
