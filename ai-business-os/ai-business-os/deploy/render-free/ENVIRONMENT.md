@@ -46,7 +46,8 @@ Rules:
 | `DATABASE_URL` | Neon project `nexusos-prod`, database `nexusos`, **direct** (non-`-pooler`) connection string: `postgresql://USER:PASSWORD@ep-….eu-central-1.aws.neon.tech/DB?sslmode=require&channel_binding=require` | **yes** | yaml (`sync: false`) | Paste Neon's string as given. The app rewrites `postgresql://` to `postgresql+asyncpg://`, strips `sslmode`/`channel_binding`, and passes TLS to asyncpg (`app/db/engine_options.py`). The same URL is used by `MIGRATE_ON_START` (Alembic). Neon recommends the direct host for migrations and `CREATE INDEX CONCURRENTLY`. |
 | `DB_SSL_MODE` | `verify-full` | no | yaml | Overrides the URL's `sslmode`. Fallback if Neon's certificate doesn't verify on first deploy: `require`, recorded as a finding. |
 | `PGSSLROOTCERT` | `/etc/ssl/certs/ca-certificates.crt` | no | yaml | asyncpg's CA file for `verify-*`. Without it asyncpg looks for `~/.postgresql/root.crt`, which the image doesn't have (verified: fails). |
-| `DB_POOL_MODE` | `direct` | no | yaml | `pgbouncer_transaction` **only** if `DATABASE_URL` is switched to the `-pooler` host (tested fallback, DATA-STORES.md). |
+| `DB_POOL_MODE` | `pgbouncer_transaction` | no | yaml | The app's `DATABASE_URL` is the Neon `-pooler` host. `bin/start` forces `direct` for migrations and seed. |
+| `MIGRATION_DATABASE_URL` | Neon **direct** host (no `-pooler`) | **yes** | dashboard (`sync: false`) | Used only by `bin/start` for `alembic upgrade head` and the seed. Unset means both use `DATABASE_URL`. |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `5` / `5` | no | yaml | At most 10 connections; a 0.25 CU Neon compute allows 112. |
 | `DB_ECHO` | unset (`false`) | no | default | Would log SQL. |
 | `REDIS_URL` | Upstash `nexusos-ratelimit` **TCP** connection string: `rediss://default:TOKEN@ENDPOINT:PORT` | **yes** (contains the token) | yaml (`sync: false`) | Upstash TLS is always on, so use `rediss://`, not `redis://`. Not the REST URL/token. |

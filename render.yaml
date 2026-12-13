@@ -47,14 +47,16 @@ services:
       - key: WEB_CONCURRENCY
         value: "1"
       # --- database: Neon Free, DIRECT endpoint (not -pooler) ---
-      - key: DATABASE_URL              # Neon nexusos-prod, DIRECT host: postgresql://USER:PASSWORD@ep-...eu-central-1.aws.neon.tech/nexusos?sslmode=require&channel_binding=require
+      - key: DATABASE_URL              # app traffic. Neon nexusos-prod POOLED host: postgresql://USER:PASSWORD@ep-...-pooler.eu-central-1.aws.neon.tech/nexusos?sslmode=require&channel_binding=require
+        sync: false
+      - key: MIGRATION_DATABASE_URL    # migrations + seed only (bin/start). Neon nexusos-prod DIRECT host (no -pooler); needed for CREATE INDEX CONCURRENTLY
         sync: false
       - key: DB_SSL_MODE               # overrides ?sslmode= in the URL; system CA bundle below
         value: verify-full
       - key: PGSSLROOTCERT
         value: /etc/ssl/certs/ca-certificates.crt
-      - key: DB_POOL_MODE              # direct endpoint; use pgbouncer_transaction only with a -pooler host
-        value: direct
+      - key: DB_POOL_MODE              # app uses the -pooler host (PgBouncer transaction mode); bin/start forces direct for migrations
+        value: pgbouncer_transaction
       - key: DB_POOL_SIZE
         value: "5"
       - key: DB_MAX_OVERFLOW

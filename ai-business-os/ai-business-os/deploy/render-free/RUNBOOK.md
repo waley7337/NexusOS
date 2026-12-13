@@ -50,7 +50,12 @@ Local dry-run status: every script above was run locally against a **fixture** d
 
 ## 2. Import production data into Neon (do not run without the owner)
 
-Source: the restored, candidate-schema database (precondition 4). Target: Neon direct endpoint.
+Source: the PG 16 rehearsal artifact `oct24-pg16.pgdump`: 40 tables, 3,819 rows, 144 FKs, Alembic `c4e8f1a2b3d6`; sha256 recorded in the shared source of truth. Target: Neon **direct** endpoint.
+
+- Restore with `pg_restore --no-owner --no-privileges --exit-on-error`.
+- Then run `alembic upgrade head` over the direct endpoint.
+- Acceptance: 44 tables, 157 FKs, 18 users and 18 companies.
+- **Never load `oct24-data.sql` with plain `psql -f`.** It silently drops 9 tables because of FK ordering.
 
 | # | Step | Command | Pass condition |
 |---|---|---|---|

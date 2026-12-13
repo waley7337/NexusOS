@@ -21,13 +21,24 @@ set -eu
 cd /app
 migrate="${MIGRATE_ON_START:-false}"
 seed="${SEED_ON_START:-$migrate}"
+# Schema changes go over a direct connection, app traffic over the pooler.
+# When MIGRATION_DATABASE_URL is set (Neon: the host without "-pooler"),
+# migrations and the seed use it with DB_POOL_MODE=direct; uvicorn keeps
+# DATABASE_URL and DB_POOL_MODE unchanged. Unset: both use DATABASE_URL.
+run_schema() {
+  if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
+    DATABASE_URL="$MIGRATION_DATABASE_URL" DB_POOL_MODE=direct "$@"
+  else
+    "$@"
+  fi
+}
 if [ "$migrate" = "true" ]; then
-  echo "start: alembic upgrade head"
-  alembic upgrade head
+  if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then echo "start: alembic upgrade head (direct connection)"; else echo "start: alembic upgrade head"; fi
+  run_schema alembic upgrade head
 fi
 if [ "$seed" = "true" ]; then
   echo "start: python -m app.db.seed"
-  python -m app.db.seed
+  run_schema python -m app.db.seed
 fi
 # One worker: a free instance has 0.1 CPU and 512 MB; a second worker would
 # double memory for no throughput gain (measurements in LIMITATIONS.md).

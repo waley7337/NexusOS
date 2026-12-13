@@ -46,7 +46,18 @@ Docs checked 2026-12-13:
 
 Fit: the local acceptance database is 44 tables and 12 MB on disk, mostly schema overhead; its dump is 208 KB. Check the size of the 24 Oct production backup before import (RUNBOOK.md). At 0.25 CU, 100 CU-hours is 400 awake hours. With scale-to-zero after 5 idle minutes, and the API itself sleeping after 15 idle minutes on Render, a low-traffic API stays inside it. An API busy around the clock would not (744 h × 0.25 CU = 186 CU-hours). Watch it monthly.
 
-### Endpoint decision: DIRECT endpoint, `DB_POOL_MODE=direct`, one URL
+### Endpoint decision (owner, 13 Dec): POOLED for app traffic, DIRECT for schema changes
+
+- `DATABASE_URL` is the `-pooler` host, with `DB_POOL_MODE=pgbouncer_transaction`.
+- `MIGRATION_DATABASE_URL` is the direct host. `bin/start` runs `alembic upgrade head` and the seed with it, and with `DB_POOL_MODE=direct`.
+- **Verified locally:** PG 16 behind PgBouncer in transaction mode with `max_prepared_statements=0` (the strictest case).
+  - All 13 migrations ran over the direct connection, including `CREATE INDEX CONCURRENTLY`; every index is valid.
+  - `/ready` returned 200.
+  - 30 concurrent registrations through the pooler: 30× 201, and 0 prepared-statement errors.
+
+The earlier single-direct-URL analysis below is kept for the record; its fallback table is the evidence that pooled app traffic is safe.
+
+#### Superseded: DIRECT endpoint, one URL
 
 Neon has a **direct** host (`ep-…`) and a **pooled** host (`ep-…-pooler`): "Neon uses PgBouncer in transaction mode (`pool_mode=transaction`)". The pooled host doesn't support session `SET`/`RESET`, `LISTEN`/`NOTIFY`, SQL-level `PREPARE`, or session advisory locks. It does support protocol-level prepared statements (PgBouncer ≥ 1.22). Neon: "Use a direct connection for: Schema migrations; `pg_dump` / `pg_restore` and backups; … `CREATE INDEX CONCURRENTLY`" [N4].
 
