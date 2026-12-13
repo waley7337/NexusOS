@@ -1,0 +1,35 @@
+#!/bin/sh
+# Container entrypoint for platforms without a pre-deploy step (Render free
+# web services cannot run preDeployCommand; see deploy/render-free/LIMITATIONS.md).
+#
+#   MIGRATE_ON_START=true  -> alembic upgrade head before serving (default false)
+#   SEED_ON_START=true     -> python -m app.db.seed after migrating (default:
+#                             same as MIGRATE_ON_START). The seed is idempotent.
+#
+# Ordering is the safety property: uvicorn only starts (and the port only
+# opens, so Render's health check only passes) after migrations succeeded.
+# A failed migration exits non-zero, the new deploy never becomes healthy,
+# and Render keeps routing to the previous deploy. Postgres DDL is
+# transactional, so a failed Alembic revision rolls back cleanly.
+#
+# Cost on a free instance: this runs on EVERY start, including each wake
+# from spin-down. At head, `alembic upgrade head` is a version check (one
+# query); measured cost is in deploy/render-free/LIMITATIONS.md.
+# Never prints DATABASE_URL.
+set -eu
+cd /app
+migrate="${MIGRATE_ON_START:-false}"
+seed="${SEED_ON_START:-$migrate}"
+if [ "$migrate" = "true" ]; then
+  echo "start: alembic upgrade head"
+  alembic upgrade head
+fi
+if [ "$seed" = "true" ]; then
+  echo "start: python -m app.db.seed"
+  python -m app.db.seed
+fi
+# One worker: a free instance has 0.1 CPU and 512 MB; a second worker would
+# double memory for no throughput gain (measurements in LIMITATIONS.md).
+# --no-proxy-headers: client-IP trust is decided only in app/core/client_ip.py.
+exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" \
+  --workers "${WEB_CONCURRENCY:-1}" --no-proxy-headers
