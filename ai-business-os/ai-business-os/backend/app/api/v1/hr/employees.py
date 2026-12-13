@@ -7,6 +7,8 @@ compensation is never implied by directory read. Soft archive only.
 from __future__ import annotations
 
 import uuid
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -73,6 +75,12 @@ def _serialize_audit_value(value: Any) -> Any:
     if hasattr(value, "value"):
         return value.value
     if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, (date, datetime)):
+        # audit values land in a JSONB column; a raw date is not JSON
+        # serializable and turned every create/update with hireDate into a 500
+        return value.isoformat()
+    if isinstance(value, Decimal):
         return str(value)
     return value
 

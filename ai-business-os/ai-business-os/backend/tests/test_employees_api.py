@@ -1042,3 +1042,46 @@ def test_registration_does_not_create_employee(client):
             await engine.dispose()
 
     assert asyncio.run(_count()) == 0
+
+
+def test_hire_date_create_and_update_succeed_and_audit_iso_dates(client):
+    """Regression: a date in the audit snapshot made create/update with
+    hireDate fail with 500 (JSONB cannot serialize datetime.date)."""
+    import asyncio
+
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.models import AuditLog
+
+    owner = _register(client, "emhiredate")
+    r = client.post(
+        _BASE,
+        json={"employeeNumber": "HD-1", "firstName": "Hire", "lastName": "Date", "hireDate": "2026-12-13"},
+        headers=_auth(owner),
+    )
+    assert r.status_code == 201, r.text
+    emp = r.json()["data"]
+    assert emp["hireDate"] == "2026-12-13"
+
+    r = client.patch(f"{_BASE}/{emp['id']}", json={"hireDate": "2026-12-14"}, headers=_auth(owner))
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["hireDate"] == "2026-12-14"
+
+    async def _check():
+        engine = create_async_engine(TEST_DB, poolclass=NullPool)
+        try:
+            async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+                rows = (await db.execute(select(AuditLog).where(
+                    AuditLog.entity == "employees", AuditLog.entity_id == uuid.UUID(emp["id"])
+                ))).scalars().all()
+                by_action = {row.action: row for row in rows}
+                assert by_action["employee.created"].new_values["hire_date"] == "2026-12-13"
+                upd = by_action["employee.updated"]
+                assert upd.old_values["hire_date"] == "2026-12-13"
+                assert upd.new_values["hire_date"] == "2026-12-14"
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_check())
