@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { DEAL_STATUSES } from "../types";
 
 export const dealFormSchema = z.object({
