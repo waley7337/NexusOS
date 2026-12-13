@@ -25,7 +25,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -377,14 +377,79 @@ async def refresh(
     if not session.is_valid:
         raise UnauthorizedError("Invalid or expired refresh token.")
 
-    user = await _get_user_with_relations(db, uuid.UUID(payload["sub"]))
+    # Rotate atomically: claim the row only if it is *still* unrevoked and
+    # unexpired at write time. Two concurrent refreshes with the same token
+    # can both pass the read above; under READ COMMITTED the second UPDATE
+    # waits for the first transaction's row lock, re-evaluates the WHERE
+    # clause against the committed row and matches nothing. Exactly one
+    # request wins, so one refresh token can never fork into two sessions.
+    #
+    # The loser gets a plain 401 without revoking the user's other sessions:
+    # it was in flight at the same moment as the winner, which is what two
+    # browser tabs refreshing together look like, and it obtained nothing.
+    # A token presented *after* the rotation committed still takes the
+    # reuse-detection path above and revokes every session.
+    now = datetime.now(timezone.utc)
+    claimed = (
+        await db.execute(
+            update(Session)
+            .where(
+                Session.id == session.id,
+                Session.revoked_at.is_(None),
+                Session.expires_at > now,
+            )
+            .values(revoked_at=now)
+            .returning(Session.id)
+            .execution_options(synchronize_session=False)
+        )
+    ).scalar_one_or_none()
+    if claimed is None:
+        logger.info("auth.refresh_lost_race", session_id=str(session.id))
+        raise UnauthorizedError("Invalid or expired refresh token.")
 
-    # Rotate: this token can never be used again, even if the new pair is
-    # never claimed (e.g. the response is lost in transit).
-    session.revoked_at = datetime.now(timezone.utc)
-    await db.flush()
-
+    # SEC-3: apply the same account and tenant checks as login() and
+    # get_current_active_user(). A suspended, deactivated or deleted user, or a
+    # user of a deactivated or deleted company, must not be able to keep a
+    # session alive by rotating refresh tokens.
+    user = await _get_active_user_for_refresh(db, session.user_id)
+    if user is None:
+        await _revoke_all_sessions(db, session.user_id)
+        company_id = (
+            await db.execute(select(User.company_id).where(User.id == session.user_id))
+        ).scalar_one_or_none()
+        if company_id is not None:
+            await audit_service.record(
+                db,
+                company_id=company_id,
+                user_id=session.user_id,
+                action="auth.refresh_denied_inactive_account",
+                entity="sessions",
+                new_values={"response": "all_sessions_revoked"},
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+        # Commit before raising: get_db rolls back on exceptions, which would
+        # otherwise undo the revocation (same reasoning as the reuse path).
+        await db.commit()
+        raise UnauthorizedError("Account is no longer active.")
     return await _issue_session(db, user)
+
+
+async def _get_active_user_for_refresh(db: AsyncSession, user_id: uuid.UUID) -> User | None:
+    """The user, loaded for token issue, only if user and company are both
+    active. Mirrors get_current_active_user() in app/dependencies/auth.py."""
+    stmt = (
+        select(User)
+        .where(User.id == user_id, User.deleted_at.is_(None))
+        .options(selectinload(User.roles), selectinload(User.company))
+    )
+    user = (await db.execute(stmt)).scalar_one_or_none()
+    if user is None or not user.is_active or user.status == UserStatus.SUSPENDED:
+        return None
+    company = user.company
+    if company is None or company.deleted_at is not None or not company.is_active:
+        return None
+    return user
 
 
 async def logout(db: AsyncSession, data: LogoutRequest) -> None:
