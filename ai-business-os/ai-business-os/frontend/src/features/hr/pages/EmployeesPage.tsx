@@ -29,10 +29,8 @@ import { useAuthMe } from "@/hooks/usePermission";
 import { useAuthStore } from "@/stores/auth";
 import { HrTabs } from "@/features/hr/components/HrTabs";
 import { EmployeesTable } from "@/features/hr/components/EmployeesTable";
-import {
-  EmployeeForm,
-  formValuesToPayload,
-} from "@/features/hr/components/EmployeeForm";
+import { EmployeeForm } from "@/features/hr/components/EmployeeForm";
+import { formValuesToPayload } from "@/features/hr/lib/employeePayload";
 import { useEmployeeOptions } from "@/features/hr/hooks/useEmployeeOptions";
 import {
   useCreateEmployee,
