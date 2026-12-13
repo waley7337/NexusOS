@@ -3,7 +3,8 @@
 This document describes **security controls implemented in application code** and residual risks.  
 It is **not** a claim of independent audit, penetration test, or compliance certification.
 
-Vulnerability reporting process: [../SECURITY.md](../SECURITY.md).
+Vulnerability reporting process: [../SECURITY.md](../SECURITY.md).  
+Secrets storage (local / Railway / Vercel / `VITE_*` rules): [SECRETS.md](SECRETS.md).
 
 ---
 

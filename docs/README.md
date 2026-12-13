@@ -10,6 +10,7 @@ Portfolio-oriented, evidence-based documentation for the GitHub repository. Appl
 | [ARCHITECTURE.md](ARCHITECTURE.md) | System architecture and request lifecycle |
 | [MULTI_TENANCY.md](MULTI_TENANCY.md) | Tenant isolation (application-level; RLS deferred) |
 | [SECURITY.md](SECURITY.md) | Security architecture and residual risks |
+| [SECRETS.md](SECRETS.md) | Where to store API keys and env credentials (local / Railway / Vercel) |
 | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) | Module completion status with evidence |
 | [portfolio/](portfolio/) | Corrected summary plus preserved original diagrams/text |
 | [../SECURITY.md](../SECURITY.md) | Vulnerability reporting policy (not the architecture doc) |

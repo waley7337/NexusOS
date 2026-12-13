@@ -1,4 +1,6 @@
 # Local development stack. One command: `docker compose up`
+# Credentials below are intentionally weak and LOCAL-ONLY.
+# Never reuse them for Railway/production; set strong unique secrets there.
 services:
   db:
     image: postgres:16-alpine
