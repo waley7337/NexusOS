@@ -118,7 +118,12 @@ class TestProductCRUD:
             _make_product(client, user["headers"])
         res = client.get(_PRODUCTS, headers=user["headers"])
         assert res.status_code == 200
-        assert res.json()["data"]["total"] >= 3
+        # Paginated[T] contract (app/schemas/response.py): {"items": [...], "meta": {...}}.
+        # A freshly registered company owns exactly the three products created above.
+        data = res.json()["data"]
+        assert data["meta"]["total"] == 3
+        assert len(data["items"]) == 3
+        assert {p["companyId"] for p in data["items"]} == {user["user"]["companyId"]}
 
     def test_get_product(self, client: TestClient):
         user = _register(client, "prod-get")
