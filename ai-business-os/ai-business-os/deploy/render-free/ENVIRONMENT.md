@@ -16,7 +16,7 @@ Rules:
 | `PORT` | unset | no | Render | Render injects `10000` ("The default value of `PORT` is `10000` for all Render web services", https://render.com/docs/web-services). `bin/start` binds `0.0.0.0:$PORT`. |
 | `MIGRATE_ON_START` | `true` | no | yaml | `alembic upgrade head` before uvicorn starts. Free web services have no pre-deploy command. A failed migration exits non-zero and the port never opens (verified). |
 | `SEED_ON_START` | unset (= `MIGRATE_ON_START`) | no | default | Idempotent seed (permissions and system-role grants). Verified: second run creates 0. |
-| `WEB_CONCURRENCY` | `1` | no | yaml | One uvicorn worker. Peak RSS 218 MiB of 512 MB with one worker (LIMITATIONS.md). |
+| `WEB_CONCURRENCY` | `1` | no | yaml | One uvicorn worker. Peak RSS 218–221 MiB of 512 MB with one worker (LIMITATIONS.md). |
 | `APP_NAME`, `API_V1_PREFIX` | defaults | no | default | Don't change `API_V1_PREFIX`: the health check path depends on it. |
 
 ## Security and auth

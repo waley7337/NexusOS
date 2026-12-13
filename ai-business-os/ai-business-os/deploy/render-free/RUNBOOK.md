@@ -88,7 +88,7 @@ Run against `https://nexusos-api(-xxxx).onrender.com` (and later the custom doma
 | A4 | Refresh race | `ACCEPT_SLUG=… ACCEPT_EMAIL=… ACCEPT_PASSWORD_FILE=~/.nexusos-secrets/accept-pw python3 acceptance/refresh_race_http.py https://<api>` | PASS |
 | A5 | Real user | a known user logs in | 200, sees only their company's data |
 | A6 | Cold start | wait more than 15 min idle, then `time curl -s -o /dev/null -w '%{http_code}' https://<api>/api/v1/ready` | 200; record the time (expect about 1–2 min: Render spin-up plus app boot plus Neon wake) |
-| A7 | Memory | Render → Metrics after A1–A5 | well under 512 MB (local peak 218 MiB) |
+| A7 | Memory | Render → Metrics after A1–A5 | well under 512 MB (local peak 221 MiB) |
 | A8 | Logs | Render logs | no `rate_limit.backend_unavailable`, no 5xx |
 | A9 | TLS to Neon | deploy succeeded with `DB_SSL_MODE=verify-full` | if it fails on certificate verification, set `require`, redeploy, record a finding |
 

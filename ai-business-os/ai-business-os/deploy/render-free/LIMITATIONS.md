@@ -42,20 +42,20 @@ Consequences for NexusOS:
 
 ## Measured on this branch (local Docker, `--memory=512m --memory-swap=512m --cpus=0.1`)
 
-Image built from `backend/Dockerfile`: the release-candidate code (`integration/remediation-candidate-cad6a3b`) plus this branch. Postgres 16 with TLS, Redis 7. The measurements were taken before the rebase onto `release/2026-12-remediation`, which adds #57 (reports tests and an assistant reporting fix).
+Image built from `backend/Dockerfile`: the release-candidate code (`integration/remediation-candidate-cad6a3b`) plus this branch. Postgres 16 with TLS, Redis 7. Most runs used the candidate. The final run used the rebased branch (`release/2026-12-remediation`, which adds #57) with the production-shaped configuration: Neon-style URL suffix, `DB_SSL_MODE=verify-full`, `DB_POOL_MODE=direct`, Upstash-style `rediss://default:…`, pool 5/5.
 
 | Measurement | Result |
 |---|---|
-| Peak RSS of uvicorn (VmHWM) during the full acceptance flow (`acceptance.sh --tenants` 16/16 PASS, `refresh_race_http.py --register` PASS, 300-request burst) | **218 MiB** (223,408 kB); cgroup `memory.peak` 214 MiB; 0 OOM kills. RSS right after boot: 149 MiB. |
+| Peak RSS of uvicorn (VmHWM) during the full acceptance flow (`acceptance.sh --tenants` 16/16 PASS, `refresh_race_http.py --register` PASS, 300-request burst) | **218 MiB** (223,408 kB) on the candidate; **221 MiB** (226,596 kB) in the final rebased run; cgroup `memory.peak` 214–216 MiB; 0 OOM kills. RSS right after boot: 149–150 MiB. |
 | Cold start to `/api/v1/ready` 200, DB already at head, `MIGRATE_ON_START=false` | 19.5 s and 26.2 s (two runs); 47.3 s once |
-| Same with `MIGRATE_ON_START=true` (migration check + idempotent seed on every start) | 38.1 s, 38.5 s, 41.3 s, 46.5 s |
-| Fresh empty database: 13 migrations + seed + start | 32.2 s and 96.2 s |
+| Same with `MIGRATE_ON_START=true` (migration check + idempotent seed on every start) | 38.1 s, 38.5 s, 41.3 s, 46.5 s; final rebased run 54.4 s |
+| Fresh empty database: 13 migrations + seed + start | 32.2 s, 82.5 s (final rebased run, TLS verify-full + rediss), 96.2 s |
 | Breakdown at 0.1 CPU | `import app.main` 33.5 s (1.5 s with 2 CPUs); `alembic upgrade head` at head 12.1 s; seed 17.8 s |
 | SIGTERM to exit | 4.2 s, exit code 0, "Application shutdown complete" |
 | Burst of 300 requests (health/ready), 10 concurrent | 0 errors, 57 req/s, p50 188 ms, p95 394 ms |
 | Register (argon2 hash) | 1.3 s |
 
-The variance is large because Docker's 0.1-CPU quota allows short bursts. Render's free instance may behave differently: re-measure after the first deploy (RUNBOOK.md, Acceptance). Total wake time on Render is Render's spin-up ("about one minute") plus roughly 20–45 s of app boot.
+The variance is large because Docker's 0.1-CPU quota allows short bursts. Render's free instance may behave differently: re-measure after the first deploy (RUNBOOK.md, Acceptance). Total wake time on Render is Render's spin-up ("about one minute") plus roughly 20–55 s of app boot (the upper end with `MIGRATE_ON_START=true`).
 
 `MIGRATE_ON_START=true` adds about 20 s to every wake. It's kept on because a free web service has no other place to run migrations, and the seed also syncs new permissions. If wake time matters more, set `MIGRATE_ON_START=false` between releases and turn it on only for a deploy that ships a migration (an owner trade-off, RUNBOOK.md).
 

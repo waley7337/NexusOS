@@ -89,7 +89,7 @@ Not verifiable locally: Neon's real certificate against the image's system CA bu
 
 ### Cold starts and timeouts
 
-The worst case is a request that wakes both: Render spin-up ("about one minute", https://render.com/docs/free) plus app boot (19–47 s at 0.1 CPU, LIMITATIONS.md), then Neon's wake ("a few hundred milliseconds" [N3]) on the first query.
+The worst case is a request that wakes both: Render spin-up ("about one minute", https://render.com/docs/free) plus app boot (19–54 s at 0.1 CPU, LIMITATIONS.md), then Neon's wake ("a few hundred milliseconds" [N3]) on the first query.
 - Render's health check is `/api/v1/health`, which touches neither database nor Redis. Neon's wake can't fail a deploy or a health check, and health checks don't keep Neon awake.
 - Neon suspending drops pooled connections. `pool_pre_ping=True` (`app/db/session.py`) detects and replaces them. Verified locally: after a Postgres restart the next `/api/v1/ready` was 200 in 54 ms. A 3-second stall (Postgres container paused mid-request, simulating a wake) gave 200 in 3.1 s.
 - Timeouts: asyncpg's connect timeout (60 s default) is far above a few hundred ms. No setting change is needed. With `MIGRATE_ON_START`, the migration check is the first query after a wake, so it absorbs Neon's wake before uvicorn opens the port.
