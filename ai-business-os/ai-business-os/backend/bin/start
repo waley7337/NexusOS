@@ -1,0 +1,47 @@
+#!/bin/sh
+# Container entrypoint for platforms without a pre-deploy step (Render free
+# web services cannot run preDeployCommand; see deploy/render-free/LIMITATIONS.md).
+#
+#   MIGRATE_ON_START=true  -> alembic upgrade head before serving (default false)
+#   SEED_ON_START=true     -> python -m app.db.seed after migrating (default:
+#                             same as MIGRATE_ON_START). The seed is idempotent.
+#
+# Ordering is the safety property: uvicorn only starts (and the port only
+# opens, so Render's health check only passes) after migrations succeeded.
+# A failed migration exits non-zero, the new deploy never becomes healthy,
+# and Render keeps routing to the previous deploy. Postgres DDL is
+# transactional, so a failed Alembic revision rolls back cleanly.
+#
+# Cost on a free instance: this runs on EVERY start, including each wake
+# from spin-down. At head, `alembic upgrade head` changes nothing (one
+# version query), but at 0.1 CPU the Python imports dominate: measured about
+# 12 s for alembic and 18 s for the seed (deploy/render-free/LIMITATIONS.md).
+# Never prints DATABASE_URL.
+set -eu
+cd /app
+migrate="${MIGRATE_ON_START:-false}"
+seed="${SEED_ON_START:-$migrate}"
+# Schema changes go over a direct connection, app traffic over the pooler.
+# When MIGRATION_DATABASE_URL is set (Neon: the host without "-pooler"),
+# migrations and the seed use it with DB_POOL_MODE=direct; uvicorn keeps
+# DATABASE_URL and DB_POOL_MODE unchanged. Unset: both use DATABASE_URL.
+run_schema() {
+  if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
+    DATABASE_URL="$MIGRATION_DATABASE_URL" DB_POOL_MODE=direct "$@"
+  else
+    "$@"
+  fi
+}
+if [ "$migrate" = "true" ]; then
+  if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then echo "start: alembic upgrade head (direct connection)"; else echo "start: alembic upgrade head"; fi
+  run_schema alembic upgrade head
+fi
+if [ "$seed" = "true" ]; then
+  echo "start: python -m app.db.seed"
+  run_schema python -m app.db.seed
+fi
+# One worker: a free instance has 0.1 CPU and 512 MB; a second worker would
+# double memory for no throughput gain (measurements in LIMITATIONS.md).
+# --no-proxy-headers: client-IP trust is decided only in app/core/client_ip.py.
+exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}" \
+  --workers "${WEB_CONCURRENCY:-1}" --no-proxy-headers
