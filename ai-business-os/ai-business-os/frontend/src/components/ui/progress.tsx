@@ -15,13 +15,13 @@ export function Progress({ value, className }: { value: number; className?: stri
   const [width, setWidth] = useState(prefersReducedMotion ? clamped : 0);
 
   useEffect(() => {
-    if (prefersReducedMotion) {
-      setWidth(clamped);
-      return;
-    }
+    if (prefersReducedMotion) return;
     const frame = requestAnimationFrame(() => setWidth(clamped));
     return () => cancelAnimationFrame(frame);
   }, [clamped, prefersReducedMotion]);
+
+  // Under reduced motion the real value is rendered directly.
+  const shownWidth = prefersReducedMotion ? clamped : width;
 
   return (
     <div
@@ -35,7 +35,7 @@ export function Progress({ value, className }: { value: number; className?: stri
     >
       <div
         className="h-full rounded-full bg-primary transition-[width] duration-700 ease-out-expo"
-        style={{ width: `${width}%` }}
+        style={{ width: `${shownWidth}%` }}
       />
     </div>
   );

@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
 import { ApiRequestError } from "@/api/client";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { PageHeader } from "@/components/ui/page-header";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import {
@@ -19,10 +19,8 @@ import { cn } from "@/lib/utils";
 import { ROUTES } from "@/constants/routes";
 import { useAuthStore } from "@/stores/auth";
 import { EmployeeDetail } from "@/features/hr/components/EmployeeDetail";
-import {
-  EmployeeForm,
-  formValuesToPayload,
-} from "@/features/hr/components/EmployeeForm";
+import { EmployeeForm } from "@/features/hr/components/EmployeeForm";
+import { formValuesToPayload } from "@/features/hr/lib/employeePayload";
 import { useEmployeeOptions } from "@/features/hr/hooks/useEmployeeOptions";
 import {
   useArchiveEmployee,

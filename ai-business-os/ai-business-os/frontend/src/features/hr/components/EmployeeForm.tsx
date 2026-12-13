@@ -1,12 +1,11 @@
 import { useEffect, type ReactNode } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input, Select } from "@/components/ui/input";
 import {
   employeeFormSchema,
-  emptyToNull,
   type EmployeeFormValues,
 } from "../schemas/employeeSchema";
 import { employeeToFormValues } from "../lib/employeeDisplay";
@@ -38,7 +37,6 @@ export function EmployeeForm({
     register,
     handleSubmit,
     reset,
-    watch,
     control,
     formState: { errors, isSubmitting },
   } = useForm<EmployeeFormValues>({
@@ -50,7 +48,7 @@ export function EmployeeForm({
     reset(employeeToFormValues(initial, currentUserId));
   }, [initial, currentUserId, reset]);
 
-  const mode = watch("mode") ?? "hr_only";
+  const mode = useWatch({ control, name: "mode" }) ?? "hr_only";
   const busy = pending || isSubmitting;
 
   return (
@@ -161,44 +159,4 @@ function CanEditCompensation({ children }: { children: ReactNode }) {
   const canComp = usePermission("employees.read_compensation");
   const canCreate = usePermission("employees.create");
   return canComp || canCreate ? children : null;
-}
-
-export function formValuesToPayload(
-  values: EmployeeFormValues,
-  currentUserId: string | null,
-  isEdit: boolean,
-) {
-  const base = {
-    employeeNumber: values.employeeNumber.trim(),
-    department: emptyToNull(values.department),
-    managerId: values.managerId ? values.managerId : null,
-    hireDate: emptyToNull(values.hireDate),
-    salaryGrade: emptyToNull(values.salaryGrade),
-    employmentType: values.employmentType,
-    status: values.status,
-  };
-
-  if (isEdit) {
-    return {
-      ...base,
-      firstName: emptyToNull(values.firstName),
-      lastName: emptyToNull(values.lastName),
-      workEmail: emptyToNull(values.workEmail),
-    };
-  }
-
-  if (values.mode === "linked" && currentUserId) {
-    return {
-      ...base,
-      userId: currentUserId,
-    };
-  }
-
-  return {
-    ...base,
-    userId: null,
-    firstName: values.firstName?.trim() ?? "",
-    lastName: values.lastName?.trim() ?? "",
-    workEmail: emptyToNull(values.workEmail),
-  };
 }

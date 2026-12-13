@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -41,7 +41,7 @@ export function DealForm({
     register,
     handleSubmit,
     reset,
-    watch,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<DealFormValues>({
     resolver: zodResolver(dealFormSchema),
@@ -53,7 +53,7 @@ export function DealForm({
   }, [initial, reset]);
 
   const busy = pending || isSubmitting;
-  const status = watch("status");
+  const status = useWatch({ control, name: "status" });
 
   return (
     <form className="space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>

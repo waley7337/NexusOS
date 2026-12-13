@@ -21,7 +21,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { transitionSpatial } from "@/lib/motion";
 import { useAuthStore } from "@/stores/auth";
-import { useTheme } from "@/providers/theme-provider";
+import { useTheme } from "@/providers/theme-context";
 import { useUiStore } from "@/stores/ui";
 import { useRouteFocus } from "@/hooks/useRouteFocus";
 import { useSystemStatus } from "@/hooks/useSystemStatus";

@@ -28,6 +28,13 @@ describe("useCountUp", () => {
     expect(result.current).toBe(42);
   });
 
+  it("follows a changed target immediately under prefers-reduced-motion", () => {
+    mockMatchMedia(true);
+    const { result, rerender } = renderHook(({ t }) => useCountUp(t), { initialProps: { t: 42 } });
+    rerender({ t: 7 });
+    expect(result.current).toBe(7);
+  });
+
   it("eventually settles at the target when motion is not reduced", async () => {
     mockMatchMedia(false);
     const { result } = renderHook(() => useCountUp(10));
