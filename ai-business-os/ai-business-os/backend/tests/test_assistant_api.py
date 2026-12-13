@@ -34,6 +34,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 from app.main import app
+from app.models.ai import AiConversation
 
 _EMAIL_DOMAIN = "aitest.example.com"
 _BASE = "/api/v1/assistant"
@@ -451,12 +452,14 @@ class TestAgentOrchestration:
         )
 
     def _make_conv(self, user) -> "AiConversation":
-        conv = AiConversation.__new__(AiConversation)
-        conv.id = uuid.uuid4()
-        conv.company_id = user.company_id
-        conv.user_id = user.id
-        conv.title = "test"
-        return conv
+        # A transient (never persisted) ORM instance. Building it with
+        # __new__ skips SQLAlchemy's instrumentation, so attribute writes fail.
+        return AiConversation(
+            id=uuid.uuid4(),
+            company_id=user.company_id,
+            user_id=user.id,
+            title="test",
+        )
 
     @pytest.mark.asyncio
     async def test_no_provider_key_returns_unavailable(self):
@@ -551,8 +554,10 @@ class TestAgentOrchestration:
             def is_available(self) -> bool:
                 return True
             _called = 0
+            seen_messages: list = []
             async def complete(self, messages, tools, *, temperature=0.3):
                 self._called += 1
+                self.seen_messages = list(messages)
                 if self._called == 1:
                     return AssistantMessage(
                         content=None,
@@ -562,7 +567,8 @@ class TestAgentOrchestration:
                     )
                 return AssistantMessage(content="Result based on tool error.", tool_calls=[])
 
-        orch = AgentOrchestrator(SingleToolProvider(api_key="sk-test", model="gpt-4o-mini", timeout=5))
+        provider = SingleToolProvider(api_key="sk-test", model="gpt-4o-mini", timeout=5)
+        orch = AgentOrchestrator(provider)
         # User has NO customers.read.
         user = self._make_user(frozenset({"ai.use"}))
         conv = self._make_conv(user)
@@ -576,9 +582,17 @@ class TestAgentOrchestration:
             db=db,
             user=user,
         )
-        # The model should have received a permission-denied error for the tool.
-        # Final reply exists (model handled the error gracefully).
-        assert result.reply is not None
+        # The model received a permission-denied error for the tool call ...
+        tool_results = [
+            m for m in provider.seen_messages
+            if isinstance(m, dict) and m.get("role") == "tool" and m.get("tool_call_id") == "c1"
+        ]
+        assert len(tool_results) == 1
+        assert "Permission denied" in tool_results[0]["content"]
+        # ... the tool never touched the database ...
+        db.execute.assert_not_called()
+        # ... and the conversation still ends with a normal reply.
+        assert result.reply == "Result based on tool error."
         assert result.provider_available is True
 
     @pytest.mark.asyncio
