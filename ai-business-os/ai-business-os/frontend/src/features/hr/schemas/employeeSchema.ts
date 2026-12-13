@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { EMPLOYEE_STATUSES, EMPLOYMENT_TYPES } from "../types";
 
 export const employeeFormSchema = z
@@ -20,14 +20,14 @@ export const employeeFormSchema = z
     if (data.mode === "hr_only") {
       if (!data.firstName?.trim()) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "First name is required for HR-only employees.",
           path: ["firstName"],
         });
       }
       if (!data.lastName?.trim()) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "Last name is required for HR-only employees.",
           path: ["lastName"],
         });
