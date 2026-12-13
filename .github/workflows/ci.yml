@@ -53,6 +53,11 @@ jobs:
       - run: ruff check app --ignore F401,F541,F841
       - name: Apply migrations (validates the schema end-to-end)
         run: alembic upgrade head
+      # Fails when the SQLAlchemy models and the migrations disagree, so a
+      # model change without a migration (or an autogenerate that would drop
+      # an index) cannot merge unnoticed.
+      - name: Check models and migrations agree (no drift)
+        run: alembic check
       - name: Seed permission catalog
         run: python -m app.db.seed
       - name: Backend test suite
