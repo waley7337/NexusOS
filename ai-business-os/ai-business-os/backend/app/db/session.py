@@ -8,9 +8,13 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import settings
+from app.db.engine_options import engine_options_from_settings
+
+_options = engine_options_from_settings(settings)
 
 engine = create_async_engine(
-    str(settings.DATABASE_URL),
+    _options.url,
+    connect_args=_options.connect_args,
     echo=settings.DB_ECHO,
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,
