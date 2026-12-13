@@ -23,16 +23,16 @@ export interface DashboardFinanceMetrics {
 }
 
 export interface DashboardCrmMetrics {
-  customerCount: number;
-  openLeadCount: number;
-  openDealCount: number;
+  customerCount?: number;
+  openLeadCount?: number;
+  openDealCount?: number;
 }
 
 export interface DashboardProjectMetrics {
-  activeProjectCount: number;
-  totalProjectCount: number;
-  openTaskCount: number;
-  overdueTaskCount: number;
+  activeProjectCount?: number;
+  totalProjectCount?: number;
+  openTaskCount?: number;
+  overdueTaskCount?: number;
 }
 
 export interface DashboardHrMetrics {
@@ -43,12 +43,17 @@ export interface DashboardInventoryMetrics {
   lowStockCount: number;
 }
 
+/**
+ * Sections (and, in CRM and Projects, individual figures) are present only
+ * when the signed-in user holds a permission that grants the same data
+ * elsewhere. An absent section means "not permitted", never zero.
+ */
 export interface DashboardMetrics {
   asOf: string; // ISO date string
   monthStart: string; // ISO date string
-  finance: DashboardFinanceMetrics;
-  crm: DashboardCrmMetrics;
-  projects: DashboardProjectMetrics;
-  hr: DashboardHrMetrics;
-  inventory: DashboardInventoryMetrics;
+  finance?: DashboardFinanceMetrics;
+  crm?: DashboardCrmMetrics;
+  projects?: DashboardProjectMetrics;
+  hr?: DashboardHrMetrics;
+  inventory?: DashboardInventoryMetrics;
 }
