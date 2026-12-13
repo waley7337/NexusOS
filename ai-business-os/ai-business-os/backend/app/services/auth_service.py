@@ -407,8 +407,49 @@ async def refresh(
         logger.info("auth.refresh_lost_race", session_id=str(session.id))
         raise UnauthorizedError("Invalid or expired refresh token.")
 
-    user = await _get_user_with_relations(db, uuid.UUID(payload["sub"]))
+    # SEC-3: apply the same account and tenant checks as login() and
+    # get_current_active_user(). A suspended, deactivated or deleted user, or a
+    # user of a deactivated or deleted company, must not be able to keep a
+    # session alive by rotating refresh tokens.
+    user = await _get_active_user_for_refresh(db, session.user_id)
+    if user is None:
+        await _revoke_all_sessions(db, session.user_id)
+        company_id = (
+            await db.execute(select(User.company_id).where(User.id == session.user_id))
+        ).scalar_one_or_none()
+        if company_id is not None:
+            await audit_service.record(
+                db,
+                company_id=company_id,
+                user_id=session.user_id,
+                action="auth.refresh_denied_inactive_account",
+                entity="sessions",
+                new_values={"response": "all_sessions_revoked"},
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+        # Commit before raising: get_db rolls back on exceptions, which would
+        # otherwise undo the revocation (same reasoning as the reuse path).
+        await db.commit()
+        raise UnauthorizedError("Account is no longer active.")
     return await _issue_session(db, user)
+
+
+async def _get_active_user_for_refresh(db: AsyncSession, user_id: uuid.UUID) -> User | None:
+    """The user, loaded for token issue, only if user and company are both
+    active. Mirrors get_current_active_user() in app/dependencies/auth.py."""
+    stmt = (
+        select(User)
+        .where(User.id == user_id, User.deleted_at.is_(None))
+        .options(selectinload(User.roles), selectinload(User.company))
+    )
+    user = (await db.execute(stmt)).scalar_one_or_none()
+    if user is None or not user.is_active or user.status == UserStatus.SUSPENDED:
+        return None
+    company = user.company
+    if company is None or company.deleted_at is not None or not company.is_active:
+        return None
+    return user
 
 
 async def logout(db: AsyncSession, data: LogoutRequest) -> None:
