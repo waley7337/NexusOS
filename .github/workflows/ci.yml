@@ -78,3 +78,5 @@ jobs:
       - run: npm run lint -- --max-warnings 0
       - run: npm test
       - run: npm run build
+      - name: Built CSS asset URLs resolve
+        run: node scripts/check-built-assets.mjs dist

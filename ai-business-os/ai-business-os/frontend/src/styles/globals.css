@@ -4,11 +4,12 @@
    network (measured ERR_TUNNEL_CONNECTION_FAILED / ERR_CONNECTION_RESET) and
    silently dropped the whole product to system faces.
    Inter carries the interface; JetBrains Mono carries every numeric readout,
-   timestamp, ID and status string. */
-@import '@fontsource-variable/inter/index.css' layer(base);
-@import '@fontsource/jetbrains-mono/400.css' layer(base);
-@import '@fontsource/jetbrains-mono/500.css' layer(base);
-@import '@fontsource/jetbrains-mono/600.css' layer(base);
+   timestamp, ID and status string.
+   The font stylesheets are imported from src/main.tsx, not here: when they
+   were @import-ed in this file, Tailwind's PostCSS step inlined them without
+   rebasing their relative url(./files/...) references, so Vite never emitted
+   the .woff2 files and every font request returned index.html.
+*/
 
 @import 'tailwindcss';
 
