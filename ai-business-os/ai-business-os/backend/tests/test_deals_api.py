@@ -42,7 +42,7 @@ def _unique_email(tag: str) -> str:
 
 def _register(client: TestClient, tag: str) -> dict:
     email = _unique_email(tag)
-    password = "DealsApi1234"
+    password = f"Test-{uuid.uuid4().hex}-1!"
     res = client.post(
         "/api/v1/auth/register",
         json={

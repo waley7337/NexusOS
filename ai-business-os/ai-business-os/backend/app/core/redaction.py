@@ -15,6 +15,7 @@ which never passes a raw password/token to `structlog` at all). Treat this
 module as the safety net that catches the *next* mistake, not a license to
 be careless about the first one.
 """
+import re
 from typing import Any
 
 # Case-insensitive substring match against dict keys. Deliberately broad:
@@ -35,6 +36,30 @@ SENSITIVE_KEY_MARKERS: tuple[str, ...] = (
 
 REDACTED = "***REDACTED***"
 
+# Tracebacks and third-party errors can contain credential-bearing text under
+# harmless field names. Keep host names and ordinary diagnostic text useful.
+_CREDENTIAL_TEXT = re.compile(
+    r"(?i)(?:[a-z][a-z0-9+.-]*://)[^\s/@]+:[^\s/@]+@"
+    r"|\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*"
+    r"|\b(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
+    r"|gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+"
+    r"|sk-(?:proj-)?[A-Za-z0-9_-]{16,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+)\b"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?"
+    r"(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
+)
+_SECRET_ASSIGNMENT = re.compile(
+    r"""(?ix)(?P<label>\b(?:password|passwd|secret(?:_key)?|token|api[_-]?key"""
+    r"""|(?:access|refresh|id)_token|client_secret|authorization)["']?\s*[:=]\s*)"""
+    r"""(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&,;)}]+)"""
+)
+
+
+def redact_text(value: str) -> str:
+    """Scrub common credential formats from unstructured diagnostic text."""
+    value = _CREDENTIAL_TEXT.sub(REDACTED, value)
+    return _SECRET_ASSIGNMENT.sub(lambda match: match["label"] + REDACTED, value)
+
+
 # Recursion into nested dict/list structures is bounded — this only ever
 # processes app-controlled log kwargs / audit snapshots, never arbitrary
 # untrusted payloads, but a bound costs nothing and forecloses surprises.
@@ -53,6 +78,8 @@ def redact(value: Any, *, _depth: int = 0) -> Any:
     says "password", nothing under it is worth preserving)."""
     if _depth > _MAX_DEPTH:
         return "***TRUNCATED***"
+    if isinstance(value, str):
+        return redact_text(value)
     if isinstance(value, dict):
         return {
             k: (REDACTED if _is_sensitive_key(str(k)) else redact(v, _depth=_depth + 1))

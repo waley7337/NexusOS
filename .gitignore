@@ -5,6 +5,16 @@
 .env*.backup
 *.pem
 *.p12
+*.pfx
+*.key
+*.jks
+*.keystore
+.pgpass
+.npmrc.local
+id_rsa
+id_ed25519
+.envrc
+.envrc.local
 !.env.example
 
 # Vercel CLI project link metadata (may contain tokens)

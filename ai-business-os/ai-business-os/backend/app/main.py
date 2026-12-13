@@ -17,6 +17,7 @@ from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.exceptions import AppError, TenantIsolationError
 from app.core.logging import configure_logging
+from app.core.redaction import redact
 from app.core.rate_limit import close_redis_client
 from app.db.session import engine
 from app.middleware.request_context import RequestContextMiddleware
@@ -33,6 +34,9 @@ if settings.SENTRY_DSN:
         dsn=settings.SENTRY_DSN,
         environment=settings.ENVIRONMENT,
         send_default_pii=False,
+        include_local_variables=False,
+        max_request_body_size="never",
+        before_send=lambda event, hint: redact(event),
         traces_sample_rate=0.0,
         profiles_sample_rate=0.0,
     )
@@ -91,8 +95,8 @@ def create_app() -> FastAPI:
             content={
                 "success": False,
                 "data": None,
-                "message": exc.message,
-                "errors": [{"code": exc.code, **(exc.details or {})}],
+                "message": redact(exc.message),
+                "errors": [{"code": exc.code, **redact(exc.details or {})}],
             },
         )
 

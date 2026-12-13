@@ -11,3 +11,16 @@
 venv
 *.dump
 *.sql
+**/.env
+**/.env.*
+**/.envrc*
+**/.pgpass
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/id_rsa
+**/id_ed25519
+**/.git
