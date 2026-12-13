@@ -56,8 +56,13 @@ def get_redis_client() -> Redis:
         _redis_client = Redis.from_url(
             str(settings.REDIS_URL),
             decode_responses=True,
-            socket_connect_timeout=1,
-            socket_timeout=1,
+            socket_connect_timeout=settings.REDIS_CONNECT_TIMEOUT_SECONDS,
+            socket_timeout=settings.REDIS_SOCKET_TIMEOUT_SECONDS,
+            # redis-py 5 sends CLIENT SETINFO (two commands) on every new
+            # connection. Metered providers (Upstash free: commands/month)
+            # count them; they carry no value here.
+            lib_name=None,
+            lib_version=None,
         )
     return _redis_client
 
