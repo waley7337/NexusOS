@@ -111,6 +111,33 @@ describe("DashboardPage", () => {
     expect(screen.queryByText("312")).not.toBeInTheDocument();
   });
 
+  it("renders only the tiles a restricted role is allowed to see (SEC-2)", async () => {
+    // Shape returned to the seeded Employee role: no finance, HR or inventory,
+    // CRM without deals.
+    const employeeMetrics: DashboardMetrics = {
+      asOf: "2026-10-14",
+      monthStart: "2026-10-01",
+      crm: { customerCount: 3, openLeadCount: 1 },
+      projects: {
+        activeProjectCount: 2,
+        totalProjectCount: 2,
+        openTaskCount: 4,
+        overdueTaskCount: 1,
+      },
+    };
+    mockGetDashboard.mockResolvedValue(snapshot);
+    mockGetDashboardMetrics.mockResolvedValue(employeeMetrics);
+    renderDashboard();
+
+    expect(await screen.findByText("Customers")).toBeInTheDocument();
+    expect(screen.getByText("Open leads")).toBeInTheDocument();
+    expect(screen.getByText("Active projects")).toBeInTheDocument();
+    expect(screen.getByText("Open tasks")).toBeInTheDocument();
+    expect(screen.getByText("3 customers")).toBeInTheDocument();
+    expect(screen.queryByText("Open invoices")).not.toBeInTheDocument();
+    expect(screen.queryByText("Active employees")).not.toBeInTheDocument();
+  });
+
   it("shows metrics unavailable state when metrics query errors", async () => {
     mockGetDashboard.mockResolvedValue(snapshot);
     mockGetDashboardMetrics.mockRejectedValue(new Error("metrics unavailable"));

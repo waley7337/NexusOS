@@ -22,6 +22,7 @@ import { useLiveClock } from "@/hooks/useLiveClock";
 import { useRevealOnScroll } from "@/hooks/useRevealOnScroll";
 import { useDashboard } from "@/features/dashboard";
 import { useDashboardMetrics } from "@/features/dashboard";
+import type { DashboardMetrics } from "@/features/dashboard";
 import { MODULE_SUMMARIES } from "@/features/dashboard/constants";
 import { discoverableNavItems, NAV_ITEMS, ROUTES } from "@/constants/routes";
 import { useAuthMe } from "@/hooks/usePermission";
@@ -29,6 +30,22 @@ import { Button } from "@/components/ui/button";
 import { Plane } from "@/components/ui/structure";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count !== 1 ? "s" : ""}`;
+}
+
+/** Headline from the first permitted, non-empty figure; sections the user
+ * may not see are absent from the payload. */
+function operationsHeadline(metrics: DashboardMetrics): string {
+  const openInvoices = metrics.finance?.openInvoiceCount ?? 0;
+  const customers = metrics.crm?.customerCount ?? 0;
+  const activeProjects = metrics.projects?.activeProjectCount ?? 0;
+  if (openInvoices > 0) return plural(openInvoices, "open invoice");
+  if (customers > 0) return plural(customers, "customer");
+  if (activeProjects > 0) return plural(activeProjects, "active project");
+  return "All clear";
+}
 
 function greetingAt(date: Date): string {
   const h = date.getHours();
@@ -237,13 +254,7 @@ export function DashboardPage() {
                         </h2>
                       ) : (
                         <h2 className="mt-2 text-h3 text-foreground">
-                          {metrics.finance.openInvoiceCount > 0
-                            ? `${metrics.finance.openInvoiceCount} open invoice${metrics.finance.openInvoiceCount !== 1 ? "s" : ""}`
-                            : metrics.crm.customerCount > 0
-                              ? `${metrics.crm.customerCount} customer${metrics.crm.customerCount !== 1 ? "s" : ""}`
-                              : metrics.projects.activeProjectCount > 0
-                                ? `${metrics.projects.activeProjectCount} active project${metrics.projects.activeProjectCount !== 1 ? "s" : ""}`
-                                : "All clear"}
+                          {operationsHeadline(metrics)}
                         </h2>
                       )}
                       {metricsPending ? (
@@ -278,42 +289,45 @@ export function DashboardPage() {
                       <AmbientWaveform />
                     ) : (
                       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                        <MetricChip
-                          label="Open invoices"
-                          value={metrics.finance.openInvoiceCount}
-                          warn={metrics.finance.overdueInvoiceCount > 0}
-                          hint={
-                            metrics.finance.overdueInvoiceCount > 0
-                              ? `${metrics.finance.overdueInvoiceCount} overdue`
-                              : undefined
-                          }
-                        />
-                        <MetricChip
-                          label="Customers"
-                          value={metrics.crm.customerCount}
-                        />
-                        <MetricChip
-                          label="Open leads"
-                          value={metrics.crm.openLeadCount}
-                        />
-                        <MetricChip
-                          label="Active projects"
-                          value={metrics.projects.activeProjectCount}
-                        />
-                        <MetricChip
-                          label="Open tasks"
-                          value={metrics.projects.openTaskCount}
-                          warn={metrics.projects.overdueTaskCount > 0}
-                          hint={
-                            metrics.projects.overdueTaskCount > 0
-                              ? `${metrics.projects.overdueTaskCount} overdue`
-                              : undefined
-                          }
-                        />
-                        <MetricChip
-                          label="Active employees"
-                          value={metrics.hr.employeeCount}
-                        />
+                        {metrics.finance && (
+                          <MetricChip
+                            label="Open invoices"
+                            value={metrics.finance.openInvoiceCount}
+                            warn={metrics.finance.overdueInvoiceCount > 0}
+                            hint={
+                              metrics.finance.overdueInvoiceCount > 0
+                                ? `${metrics.finance.overdueInvoiceCount} overdue`
+                                : undefined
+                            }
+                          />
+                        )}
+                        {metrics.crm?.customerCount !== undefined && (
+                          <MetricChip label="Customers" value={metrics.crm.customerCount} />
+                        )}
+                        {metrics.crm?.openLeadCount !== undefined && (
+                          <MetricChip label="Open leads" value={metrics.crm.openLeadCount} />
+                        )}
+                        {metrics.projects?.activeProjectCount !== undefined && (
+                          <MetricChip
+                            label="Active projects"
+                            value={metrics.projects.activeProjectCount}
+                          />
+                        )}
+                        {metrics.projects?.openTaskCount !== undefined && (
+                          <MetricChip
+                            label="Open tasks"
+                            value={metrics.projects.openTaskCount}
+                            warn={(metrics.projects.overdueTaskCount ?? 0) > 0}
+                            hint={
+                              (metrics.projects.overdueTaskCount ?? 0) > 0
+                                ? `${metrics.projects.overdueTaskCount} overdue`
+                                : undefined
+                            }
+                          />
+                        )}
+                        {metrics.hr && (
+                          <MetricChip label="Active employees" value={metrics.hr.employeeCount} />
+                        )}
                       </dl>
                     )}
                   </div>
