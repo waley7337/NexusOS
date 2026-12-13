@@ -141,6 +141,10 @@ class Settings(BaseSettings):
     # trip across unrelated tests). The RateLimiter class itself is still
     # covered directly by dedicated unit tests regardless of this flag.
     RATE_LIMIT_ENABLED: bool = True
+    # Upper bound on in-process fallback counters used only while Redis is
+    # unavailable (app.core.rate_limit.LocalFallbackLimiter). 10k entries is
+    # a few MB at most; beyond it new identities share an overflow counter.
+    RATE_LIMIT_FALLBACK_MAX_KEYS: int = Field(default=10_000, ge=100, le=1_000_000)
 
     # --- Trusted-proxy boundary (Part 3.1 remediation, SEC-001/SEC-003) ---
     # Centralized, explicit trust boundary consumed by `app.core.client_ip`.
@@ -295,6 +299,25 @@ def validate_production_config(cfg: Settings) -> None:
             "TRUSTED_PROXY_MODE=static but TRUSTED_PROXY_NETWORKS is empty — this "
             "trusts nothing while claiming to trust something; either list the "
             "deployment's real proxy/edge CIDR ranges or set TRUSTED_PROXY_MODE=none."
+        )
+
+    # Transport security to the data stores (owner decision, 13 Dec 2026):
+    # full certificate AND hostname verification, never silently weaker.
+    from app.db.engine_options import engine_options_from_settings
+
+    db_ssl = engine_options_from_settings(cfg).ssl_mode
+    if db_ssl != "verify-full":
+        errors.append(
+            f"Database TLS must be verify-full in production (DB_SSL_MODE or "
+            f"?sslmode=), found {db_ssl!r}; certificate and hostname "
+            f"verification are mandatory."
+        )
+    redis_url = str(cfg.REDIS_URL)
+    if not redis_url.startswith("rediss://"):
+        errors.append("REDIS_URL must use rediss:// (TLS) in production.")
+    elif "ssl_cert_reqs" in redis_url and "ssl_cert_reqs=required" not in redis_url:
+        errors.append(
+            "REDIS_URL must not weaken certificate verification (ssl_cert_reqs) in production."
         )
 
     if errors:

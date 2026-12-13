@@ -43,11 +43,11 @@ Rules:
 
 | Variable | Production value | Secret | Set by | Notes |
 |---|---|---|---|---|
-| `DATABASE_URL` | Neon project `nexusos-prod`, database `nexusos`, **direct** (non-`-pooler`) connection string: `postgresql://USER:PASSWORD@ep-….eu-central-1.aws.neon.tech/DB?sslmode=require&channel_binding=require` | **yes** | yaml (`sync: false`) | Paste Neon's string as given. The app rewrites `postgresql://` to `postgresql+asyncpg://`, strips `sslmode`/`channel_binding`, and passes TLS to asyncpg (`app/db/engine_options.py`). The same URL is used by `MIGRATE_ON_START` (Alembic). Neon recommends the direct host for migrations and `CREATE INDEX CONCURRENTLY`. |
+| `DATABASE_URL` | Neon project `nexusos-production`, database `neondb`, **direct** (non-`-pooler`) connection string: `postgresql://USER:PASSWORD@ep-….eu-central-1.aws.neon.tech/DB?sslmode=require&channel_binding=require` | **yes** | yaml (`sync: false`) | Paste Neon's string as given. The app rewrites `postgresql://` to `postgresql+asyncpg://`, strips `sslmode`/`channel_binding`, and passes TLS to asyncpg (`app/db/engine_options.py`). The same URL is used by `MIGRATE_ON_START` (Alembic). Neon recommends the direct host for migrations and `CREATE INDEX CONCURRENTLY`. |
 | `DB_SSL_MODE` | `verify-full` | no | yaml | Overrides the URL's `sslmode`. Fallback if Neon's certificate doesn't verify on first deploy: `require`, recorded as a finding. |
 | `PGSSLROOTCERT` | `/etc/ssl/certs/ca-certificates.crt` | no | yaml | asyncpg's CA file for `verify-*`. Without it asyncpg looks for `~/.postgresql/root.crt`, which the image doesn't have (verified: fails). |
 | `DB_POOL_MODE` | `pgbouncer_transaction` | no | yaml | The app's `DATABASE_URL` is the Neon `-pooler` host. `bin/start` forces `direct` for migrations and seed. |
-| `MIGRATION_DATABASE_URL` | Neon **direct** host (no `-pooler`) | **yes** | dashboard (`sync: false`) | Used only by `bin/start` for `alembic upgrade head` and the seed. Unset means both use `DATABASE_URL`. |
+| `MIGRATION_DATABASE_URL` | (not set on Render) | | | Superseded: migrations run via `migrate.sh` from the operator's machine. `bin/start` still honours it if `MIGRATE_ON_START=true` is ever used. |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `5` / `5` | no | yaml | At most 10 connections; a 0.25 CU Neon compute allows 112. |
 | `DB_ECHO` | unset (`false`) | no | default | Would log SQL. |
 | `REDIS_URL` | Upstash `nexusos-ratelimit` **TCP** connection string: `rediss://default:TOKEN@ENDPOINT:PORT` | **yes** (contains the token) | yaml (`sync: false`) | Upstash TLS is always on, so use `rediss://`, not `redis://`. Not the REST URL/token. |
@@ -65,3 +65,26 @@ Rules:
 | `STRIPE_TENANT_PAYMENTS_ENABLED`, `STRIPE_BILLING_ENABLED` | `false` | no | yaml | Fail-closed. Enabling them is a separate owner decision. |
 | `STRIPE_PLATFORM_SECRET_KEY`, `STRIPE_PLATFORM_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET` | unset until Stripe is enabled | **yes** | dashboard | |
 | `STRIPE_PLATFORM_PUBLISHABLE_KEY`, `STRIPE_API_VERSION`, `STRIPE_HTTP_TIMEOUT_SECONDS`, `STRIPE_PRICE_STARTER`/`_PRO`/`_ENTERPRISE`, `PAYMENTS_IDEMPOTENCY_TTL_HOURS` | unset / defaults | no | dashboard | |
+
+## Owner decisions, 13 Dec 2026 (supersede anything above that conflicts)
+
+1. **Migrations are an explicit release step, never on start.**
+   - `MIGRATE_ON_START=false`. Run `deploy/render-free/migrate.sh <direct-url-file> check`, then `... upgrade` from the operator's machine over the Neon **direct** host.
+   - The script refuses `-pooler` hosts and secret files with loose permissions, and never prints the URL.
+   - App traffic uses the **pooled** `DATABASE_URL`.
+2. **Full TLS verification is mandatory.** The app refuses to start in production unless:
+   - database TLS is `verify-full` (via `DB_SSL_MODE` or `?sslmode=`; an explicit weaker setting wins and is rejected);
+   - `REDIS_URL` is `rediss://` and does not weaken `ssl_cert_reqs`.
+
+   The Redis client also enables hostname checking (`ssl_check_hostname=True`), which redis-py 5 leaves off by default. There is **no `require` fallback**: a certificate failure must be fixed, not downgraded.
+3. **Bounded local rate-limit fallback.** Redis may be unreachable, time out, hit a TLS error or reject a command (e.g. Upstash's "ERR max requests limit exceeded"). Then the same limit and window are enforced by an in-process counter table:
+   - at most `RATE_LIMIT_FALLBACK_MAX_KEYS` (default 10,000) entries; expired windows are pruned first;
+   - after that, new identities share one overflow counter per endpoint, which is also limited.
+
+   Limits:
+   - counters are per process; Render Free runs 1 instance, and N instances would allow N × limit;
+   - counters reset on restart;
+   - Redis is still tried first on every request.
+
+   Tests: `tests/security/test_rate_limit_fallback.py`, which is mutation-checked.
+4. **Database: Neon `nexusos-production`** (PostgreSQL 18, `neondb`), restored by Codex. **No import step remains.** The suite passes on PostgreSQL 18 (747 passed, 0 failed, before these additions).

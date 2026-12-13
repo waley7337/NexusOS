@@ -23,6 +23,9 @@ def _settings(database_url: str) -> Settings:
 def _prod_settings(**overrides) -> Settings:
     base = dict(
         ENVIRONMENT="production",
+        # Full TLS verification to both data stores is mandatory in production.
+        DB_SSL_MODE="verify-full",
+        REDIS_URL="rediss://default:pw@cache.example.com:6379/0",
         DEBUG=False,
         SECRET_KEY="a-perfectly-unique-production-secret-key-value-1234",
         DATABASE_URL="postgresql+asyncpg://prod:prod@db.internal:5432/prod",
@@ -116,3 +119,65 @@ def test_multiple_violations_are_all_reported_together():
     message = str(exc_info.value)
     assert "DEBUG" in message
     assert "CORS_ORIGINS" in message
+
+
+# --- Transport security to the data stores (owner decision, 13 Dec 2026) ---
+
+@pytest.mark.parametrize("mode", ["disable", "prefer", "require", "verify-ca"])
+def test_database_tls_weaker_than_verify_full_is_rejected_in_production(mode):
+    with pytest.raises(RuntimeError, match="verify-full"):
+        validate_production_config(_prod_settings(DB_SSL_MODE=mode))
+
+
+def test_database_tls_unset_is_rejected_in_production():
+    with pytest.raises(RuntimeError, match="verify-full"):
+        validate_production_config(_prod_settings(DB_SSL_MODE=None))
+
+
+def test_database_tls_verify_full_from_url_is_accepted_in_production():
+    validate_production_config(
+        _prod_settings(
+            DB_SSL_MODE=None,
+            DATABASE_URL="postgresql://p:p@ep-x-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=verify-full",
+        )
+    )
+
+
+def test_explicit_setting_cannot_be_weakened_by_the_url():
+    # DB_SSL_MODE wins over ?sslmode= (engine_options); a weak explicit
+    # setting is rejected even if the URL asks for verify-full.
+    with pytest.raises(RuntimeError, match="verify-full"):
+        validate_production_config(
+            _prod_settings(
+                DB_SSL_MODE="require",
+                DATABASE_URL="postgresql://p:p@host/db?sslmode=verify-full",
+            )
+        )
+
+
+def test_plaintext_redis_is_rejected_in_production():
+    with pytest.raises(RuntimeError, match="rediss://"):
+        validate_production_config(_prod_settings(REDIS_URL="redis://default:pw@cache:6379/0"))
+
+
+@pytest.mark.parametrize("reqs", ["none", "optional"])
+def test_redis_certificate_verification_cannot_be_disabled_in_production(reqs):
+    with pytest.raises(RuntimeError, match="ssl_cert_reqs"):
+        validate_production_config(
+            _prod_settings(REDIS_URL=f"rediss://default:pw@cache:6379/0?ssl_cert_reqs={reqs}")
+        )
+
+
+def test_tls_rules_do_not_apply_outside_production():
+    validate_production_config(
+        _settings_for_tls_rules_outside_production()
+    )
+
+
+def _settings_for_tls_rules_outside_production() -> Settings:
+    return Settings(  # type: ignore[call-arg]
+        ENVIRONMENT="development",
+        DB_SSL_MODE="disable",
+        REDIS_URL="redis://localhost:6379/0",
+        DATABASE_URL="postgresql+asyncpg://u:p@localhost:5432/db",
+    )

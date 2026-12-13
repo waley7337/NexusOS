@@ -42,16 +42,14 @@ services:
       # --- runtime ---
       - key: ENVIRONMENT
         value: production
-      - key: MIGRATE_ON_START          # free web services have no preDeployCommand
-        value: "true"
+      - key: MIGRATE_ON_START          # owner decision: migrations are an explicit release step (deploy/render-free/migrate.sh over the DIRECT endpoint), never on start
+        value: "false"
       - key: WEB_CONCURRENCY
         value: "1"
-      # --- database: Neon Free, DIRECT endpoint (not -pooler) ---
-      - key: DATABASE_URL              # app traffic. Neon nexusos-prod POOLED host: postgresql://USER:PASSWORD@ep-...-pooler.eu-central-1.aws.neon.tech/nexusos?sslmode=require&channel_binding=require
+      # --- database: Neon Free nexusos-production (PostgreSQL 18, Frankfurt), database neondb ---
+      - key: DATABASE_URL              # app traffic. Neon nexusos-production POOLED host: postgresql://USER:PASSWORD@ep-...-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=verify-full&channel_binding=require
         sync: false
-      - key: MIGRATION_DATABASE_URL    # migrations + seed only (bin/start). Neon nexusos-prod DIRECT host (no -pooler); needed for CREATE INDEX CONCURRENTLY
-        sync: false
-      - key: DB_SSL_MODE               # overrides ?sslmode= in the URL; system CA bundle below
+      - key: DB_SSL_MODE               # MANDATORY in production (enforced at startup): full certificate + hostname verification, never downgraded
         value: verify-full
       - key: PGSSLROOTCERT
         value: /etc/ssl/certs/ca-certificates.crt

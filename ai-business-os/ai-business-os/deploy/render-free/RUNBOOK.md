@@ -30,13 +30,13 @@ Local dry-run status: every script above was run locally against a **fixture** d
 
 - [ ] `release/2026-12-remediation` is merged to `main` (Render deploys `main`). This branch is based on it.
 - [ ] This branch is merged.
-- [x] Owner has accounts on Render (existing), Neon (`nexusos-prod`) and Upstash (`nexusos-ratelimit`), with **no payment method** on Neon or Upstash (COST-GUARDRAILS.md).
+- [x] Owner has accounts on Render (existing), Neon (`nexusos-production`) and Upstash (`nexusos-ratelimit`), with **no payment method** on Neon or Upstash (COST-GUARDRAILS.md).
 - [ ] The restored production database exists. It's the 24 Oct backup (`~/nexus-full-data.sql` plus schema files), already restored and migrated to the candidate schema by Codex. Its connection URL is in `~/.nexusos-secrets/restored-db-url` (chmod 600), or reachable on a local Docker network (`DOCKER_NETWORK`).
 - [ ] Docker running locally. `~/.nexusos-backups/` will hold dumps with user data (password hashes, emails). Keep it local and encrypted (FileVault), and delete it after the rollback window.
 
 ## 1. Provision (owner)
 
-1. **Neon: done.** Project `nexusos-prod`, `aws-eu-central-1`, PostgreSQL 16, database `nexusos`, Free, no card. From the console (Connect, **pooling off**), copy the **direct** connection string (host without `-pooler`) into `~/.nexusos-secrets/neon-target-db-url`.
+1. **Neon: done.** Project `nexusos-production`, `aws-eu-central-1`, PostgreSQL 18, database `neondb`, Free, no card. From the console (Connect, **pooling off**), copy the **direct** connection string (host without `-pooler`) into `~/.nexusos-secrets/neon-target-db-url`.
 2. **Upstash: done.** `nexusos-ratelimit`, Frankfurt, TLS on, eviction off, Free. Copy the **TCP** URL `rediss://default:TOKEN@ENDPOINT:PORT` (not the REST URL) for step 3. Never add a card: it switches the account's databases to pay-as-you-go.
 3. **Render:** New → Blueprint → this repo, branch `main`, path `render.yaml`. Render prompts for the `sync: false` values:
    - `DATABASE_URL`: the Neon direct string
@@ -138,3 +138,26 @@ After 7 days without rollback: suspend, then delete `nexusos-1-sngr` and the exp
 - `MIGRATE_ON_START=true` adds about 20 s to every wake at 0.1 CPU (LIMITATIONS.md). Optionally keep it `false` between releases and set it `true` only for a release with a migration. Owner trade-off.
 - Whether the first Blueprint creation deploys despite `autoDeployTrigger: "off"` isn't documented. Import data first (section 2) to make it irrelevant.
 - SEC-001 shared-bucket measurement (A3) decides whether a follow-up PR is needed.
+
+## Owner decisions, 13 Dec 2026 (supersede anything above that conflicts)
+
+1. **Migrations are an explicit release step, never on start.**
+   - `MIGRATE_ON_START=false`. Run `deploy/render-free/migrate.sh <direct-url-file> check`, then `... upgrade` from the operator's machine over the Neon **direct** host.
+   - The script refuses `-pooler` hosts and secret files with loose permissions, and never prints the URL.
+   - App traffic uses the **pooled** `DATABASE_URL`.
+2. **Full TLS verification is mandatory.** The app refuses to start in production unless:
+   - database TLS is `verify-full` (via `DB_SSL_MODE` or `?sslmode=`; an explicit weaker setting wins and is rejected);
+   - `REDIS_URL` is `rediss://` and does not weaken `ssl_cert_reqs`.
+
+   The Redis client also enables hostname checking (`ssl_check_hostname=True`), which redis-py 5 leaves off by default. There is **no `require` fallback**: a certificate failure must be fixed, not downgraded.
+3. **Bounded local rate-limit fallback.** Redis may be unreachable, time out, hit a TLS error or reject a command (e.g. Upstash's "ERR max requests limit exceeded"). Then the same limit and window are enforced by an in-process counter table:
+   - at most `RATE_LIMIT_FALLBACK_MAX_KEYS` (default 10,000) entries; expired windows are pruned first;
+   - after that, new identities share one overflow counter per endpoint, which is also limited.
+
+   Limits:
+   - counters are per process; Render Free runs 1 instance, and N instances would allow N × limit;
+   - counters reset on restart;
+   - Redis is still tried first on every request.
+
+   Tests: `tests/security/test_rate_limit_fallback.py`, which is mutation-checked.
+4. **Database: Neon `nexusos-production`** (PostgreSQL 18, `neondb`), restored by Codex. **No import step remains.** The suite passes on PostgreSQL 18 (747 passed, 0 failed, before these additions).

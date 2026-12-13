@@ -1,7 +1,7 @@
 # Data stores: Neon Free (PostgreSQL) and Upstash Free (Redis)
 
 **Status: APPROVED by the owner on 2026-12-13. Resources exist (created by the owner):**
-- Neon project **`nexusos-prod`**: AWS `eu-central-1` (Frankfurt), PostgreSQL 16, database **`nexusos`**, Free plan, no card.
+- Neon project **`nexusos-production`**: AWS `eu-central-1` (Frankfurt), PostgreSQL **18**, database **`neondb`** (restored by Codex, 13 Dec; independently verified: 44 tables, 4,170 rows, 157/157 FKs, Alembic `d7e8f9a0b1c2`), Free plan, no card.
 - Upstash Redis **`nexusos-ratelimit`**: Frankfurt, TLS on, **eviction off**, Free plan.
 
 This branch was prepared and verified **without connecting to either**: their connection strings weren't available. All evidence below comes from local PostgreSQL 16 and Redis 7 containers.

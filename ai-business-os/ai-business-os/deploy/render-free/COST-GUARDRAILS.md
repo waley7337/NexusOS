@@ -16,7 +16,7 @@ Other guardrails:
 - `autoDeployTrigger: "off"`: fewer builds (build minutes) and no surprise deploys.
 - Blueprint Auto Sync off: a push to `render.yaml` can't create or change resources by itself.
 - One free web service awake: 750 free instance hours per Render workspace; one awake service needs 744 h in a 31-day month. A staging service shares the pool.
-- Neon: one project (`nexusos-prod`), Frankfurt, no extra branches beyond what you need (10 max).
+- Neon: one project (`nexusos-production`), Frankfurt, no extra branches beyond what you need (10 max).
 - Never accept an "Upgrade" prompt anywhere without the owner's decision.
 
 ## Monthly check (first of the month and mid-month, about 10 minutes)
@@ -27,7 +27,7 @@ Render (dashboard):
 3. Resources: only `nexusos-api` (plan Free). No database or Key Value you didn't create on purpose.
 4. Logs: search for `rate_limit.backend_unavailable` (Upstash unreachable or over quota).
 
-Neon (console, project `nexusos-prod`):
+Neon (console, project `nexusos-production`):
 5. Billing: Free plan, no payment method.
 6. Usage: compute (CU-hours) below 100 for the month; storage below 1 GB; egress below 5 GB.
 

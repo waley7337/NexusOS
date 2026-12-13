@@ -74,13 +74,20 @@ async def test_different_keys_have_independent_budgets(redis_key_prefix):
 
 
 @pytest.mark.asyncio
-async def test_fails_open_when_redis_unavailable(redis_key_prefix):
-    """Redis being down must not become an auth outage — availability of the
-    login flow outweighs rate-limit enforcement during an infra incident."""
+async def test_unreachable_redis_falls_back_to_bounded_local_limit(redis_key_prefix):
+    """Redis being down must not become an auth outage, AND must not allow
+    unrestricted attempts (owner decision, 13 Dec 2026): the bounded local
+    fallback enforces the same limit. Replaces the former fail-open test."""
+    from app.core.rate_limit import LocalFallbackLimiter
+
     unreachable = Redis.from_url(
         "redis://127.0.0.1:1/0", socket_connect_timeout=1, socket_timeout=1
     )
-    limiter = RateLimiter(unreachable, limit=1, window_seconds=60)
-    await limiter.check(redis_key_prefix)  # must not raise despite unreachable backend
-    await limiter.check(redis_key_prefix)  # even repeatedly
+    limiter = RateLimiter(
+        unreachable, limit=2, window_seconds=60, fallback=LocalFallbackLimiter(max_keys=100)
+    )
+    await limiter.check(redis_key_prefix)  # 1: allowed, no outage
+    await limiter.check(redis_key_prefix)  # 2: allowed
+    with pytest.raises(RateLimitExceededError):
+        await limiter.check(redis_key_prefix)  # 3: rejected despite the outage
     await unreachable.aclose()

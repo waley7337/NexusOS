@@ -101,3 +101,26 @@ Not used: Redis is Upstash Free (DATA-STORES.md). Render Key Value would also ha
 | Paid defaults | Omitting `plan` in a Blueprint gives a paid plan (web default `0.5c-512mb`, Postgres `0.1c-256mb`, Key Value `256mb`). | [B] |
 
 So **yes, a card on file can cause charges** even when every service is free: outbound bandwidth beyond 5 GB/month, and build minutes beyond the included amount unless a spend limit stops them. Any resource created without `plan: free` is also billed. COST-GUARDRAILS.md lists the checks.
+
+## Owner decisions, 13 Dec 2026 (supersede anything above that conflicts)
+
+1. **Migrations are an explicit release step, never on start.**
+   - `MIGRATE_ON_START=false`. Run `deploy/render-free/migrate.sh <direct-url-file> check`, then `... upgrade` from the operator's machine over the Neon **direct** host.
+   - The script refuses `-pooler` hosts and secret files with loose permissions, and never prints the URL.
+   - App traffic uses the **pooled** `DATABASE_URL`.
+2. **Full TLS verification is mandatory.** The app refuses to start in production unless:
+   - database TLS is `verify-full` (via `DB_SSL_MODE` or `?sslmode=`; an explicit weaker setting wins and is rejected);
+   - `REDIS_URL` is `rediss://` and does not weaken `ssl_cert_reqs`.
+
+   The Redis client also enables hostname checking (`ssl_check_hostname=True`), which redis-py 5 leaves off by default. There is **no `require` fallback**: a certificate failure must be fixed, not downgraded.
+3. **Bounded local rate-limit fallback.** Redis may be unreachable, time out, hit a TLS error or reject a command (e.g. Upstash's "ERR max requests limit exceeded"). Then the same limit and window are enforced by an in-process counter table:
+   - at most `RATE_LIMIT_FALLBACK_MAX_KEYS` (default 10,000) entries; expired windows are pruned first;
+   - after that, new identities share one overflow counter per endpoint, which is also limited.
+
+   Limits:
+   - counters are per process; Render Free runs 1 instance, and N instances would allow N × limit;
+   - counters reset on restart;
+   - Redis is still tried first on every request.
+
+   Tests: `tests/security/test_rate_limit_fallback.py`, which is mutation-checked.
+4. **Database: Neon `nexusos-production`** (PostgreSQL 18, `neondb`), restored by Codex. **No import step remains.** The suite passes on PostgreSQL 18 (747 passed, 0 failed, before these additions).
