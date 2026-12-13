@@ -107,6 +107,19 @@ class Settings(BaseSettings):
     DB_ECHO: bool = False
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
+    # TLS mode passed to asyncpg as `ssl=` (see app/db/engine_options.py).
+    # Unset: taken from `?sslmode=`/`?ssl=` in DATABASE_URL, else asyncpg's
+    # default. Set e.g. `require` for any database reached over the internet
+    # (Render external URL, Neon). Never put `?sslmode=` handling elsewhere:
+    # asyncpg rejects it, so engine_options strips it from the URL.
+    DB_SSL_MODE: Literal[
+        "disable", "allow", "prefer", "require", "verify-ca", "verify-full"
+    ] | None = None
+    # `direct`: a real Postgres server (Render internal URL, Neon direct
+    # endpoint). `pgbouncer_transaction`: a transaction-mode pooler (Neon
+    # `-pooler` endpoint); disables asyncpg prepared-statement caching, which
+    # does not survive transaction pooling.
+    DB_POOL_MODE: Literal["direct", "pgbouncer_transaction"] = "direct"
 
     _normalize_database_url = field_validator("DATABASE_URL", mode="before")(
         _with_asyncpg_driver
@@ -114,6 +127,12 @@ class Settings(BaseSettings):
 
     # --- Redis ---
     REDIS_URL: RedisDsn = Field(default=RedisDsn("redis://localhost:6379/0"))
+    # Rate-limiter client timeouts. 1s suits a same-region private network
+    # (Render Key Value internal URL); a TLS endpoint across the internet
+    # (Upstash `rediss://`) may need ~2s for the first handshake. On timeout
+    # the limiter fails open, so a too-small value silently disables it.
+    REDIS_SOCKET_TIMEOUT_SECONDS: float = 1.0
+    REDIS_CONNECT_TIMEOUT_SECONDS: float = 1.0
 
     # --- Rate limiting ---
     RATE_LIMIT_PER_MINUTE: int = 120
