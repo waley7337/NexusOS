@@ -65,6 +65,7 @@ jobs:
           tests/test_unhandled_cors_headers.py
           tests/test_dashboard_api.py
           tests/test_dashboard_permissions.py
+          tests/test_reports_permissions.py
 
   frontend:
     runs-on: ubuntu-latest
