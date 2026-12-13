@@ -92,6 +92,9 @@ function MessageBubble({
 export function AssistantPage() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  // Messages added in this tab that the server list may not contain yet
+  // (the optimistic user message, then the send result). Server data is
+  // shown directly; nothing is copied from it into state.
   const [localMessages, setLocalMessages] = useState<Message[]>([]);
   const [lastToolCalls, setLastToolCalls] = useState<string[]>([]);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
@@ -104,22 +107,23 @@ export function AssistantPage() {
   const sendMutation = useSendMessage();
   const archiveMutation = useArchiveConversation();
 
-  // Sync server messages into local state when switching conversations.
-  useEffect(() => {
-    if (messagesData) {
-      setLocalMessages(messagesData);
-      setLastToolCalls([]);
-      setPendingAction(null);
-    }
-  }, [messagesData]);
+  // Per-conversation state (pending confirmation, tool badges, local
+  // messages) is reset by the handlers that change the conversation, not when
+  // the server list refetches: a refetch after a send must not clear the
+  // write-confirmation card that the send just produced.
+  const serverMessages = messagesData ?? [];
+  const serverIds = new Set(serverMessages.map((m) => m.id));
+  const messages = activeConversationId
+    ? [...serverMessages, ...localMessages.filter((m) => !serverIds.has(m.id))]
+    : [];
 
   // Scroll to bottom on new messages.
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [localMessages, sendMutation.isPending]);
+  }, [messages.length, sendMutation.isPending]);
 
   // --- Handlers ---
-  async function doSend(payload: SendMessageRequest) {
+  async function doSend(payload: SendMessageRequest, optimisticId?: string) {
     try {
       const result = await sendMutation.mutateAsync(payload);
 
@@ -129,8 +133,8 @@ export function AssistantPage() {
 
       // Merge returned messages into local state (avoids full re-fetch latency).
       setLocalMessages((prev) => {
-        const ids = new Set(prev.map((m) => m.id));
-        const next = [...prev];
+        const next = prev.filter((m) => m.id !== optimisticId);
+        const ids = new Set(next.map((m) => m.id));
         if (!ids.has(result.userMessage.id)) next.push(result.userMessage);
         if (!ids.has(result.assistantMessage.id)) next.push(result.assistantMessage);
         return next;
@@ -156,10 +160,10 @@ export function AssistantPage() {
     };
     setLocalMessages((prev) => [...prev, tempMsg]);
 
-    await doSend({
-      content,
-      conversationId: activeConversationId ?? undefined,
-    });
+    await doSend(
+      { content, conversationId: activeConversationId ?? undefined },
+      tempMsg.id,
+    );
   }
 
   async function handleConfirmAction() {
@@ -201,8 +205,6 @@ export function AssistantPage() {
   // --- Provider availability ---
   const providerUnavailable =
     statusData !== undefined && !statusLoading && !statusData.available;
-
-  const messages = activeConversationId ? localMessages : [];
 
   return (
     <div className="flex h-[calc(100vh-4rem)] flex-col">
