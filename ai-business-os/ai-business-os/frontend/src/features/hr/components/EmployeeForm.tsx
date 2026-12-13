@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -37,7 +37,6 @@ export function EmployeeForm({
     register,
     handleSubmit,
     reset,
-    watch,
     control,
     formState: { errors, isSubmitting },
   } = useForm<EmployeeFormValues>({
@@ -49,7 +48,7 @@ export function EmployeeForm({
     reset(employeeToFormValues(initial, currentUserId));
   }, [initial, currentUserId, reset]);
 
-  const mode = watch("mode") ?? "hr_only";
+  const mode = useWatch({ control, name: "mode" }) ?? "hr_only";
   const busy = pending || isSubmitting;
 
   return (
