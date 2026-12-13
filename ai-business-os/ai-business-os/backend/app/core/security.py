@@ -58,6 +58,8 @@ def _create_token(
         "iat": now,
         "exp": now + expires_delta,
         "jti": str(uuid.uuid4()),
+        "iss": settings.JWT_ISSUER,
+        "aud": settings.JWT_AUDIENCE,
     }
     if extra_claims:
         payload.update(extra_claims)
@@ -83,10 +85,43 @@ def create_refresh_token(user_id: str) -> str:
 
 
 def decode_token(token: str, expected_type: TokenType) -> dict[str, Any]:
-    """Decode and validate a JWT. Raises jwt.PyJWTError on any failure."""
+    """Decode and validate a JWT. Raises jwt.PyJWTError on any failure.
+
+    Requires the configured issuer and audience. During the optional rollout
+    window (JWT_LEGACY_CLAIMLESS_UNTIL) a token carrying neither claim is
+    accepted, so sessions issued before this change survive the deploy.
+    """
+    if _legacy_window_open():
+        # Signature and expiry are verified here; only iss/aud are deferred.
+        payload = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+            options={"verify_aud": False},
+        )
+        if "iss" not in payload and "aud" not in payload:
+            return _check_type(payload, expected_type)
     payload = jwt.decode(
-        token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM]
+        token,
+        settings.SECRET_KEY,
+        algorithms=[settings.JWT_ALGORITHM],
+        issuer=settings.JWT_ISSUER,
+        audience=settings.JWT_AUDIENCE,
+        options={"require": ["iss", "aud"]},
     )
+    return _check_type(payload, expected_type)
+
+
+def _legacy_window_open() -> bool:
+    until = settings.JWT_LEGACY_CLAIMLESS_UNTIL
+    if until is None:
+        return False
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) < until
+
+
+def _check_type(payload: dict[str, Any], expected_type: TokenType) -> dict[str, Any]:
     if payload.get("type") != expected_type:
         raise jwt.InvalidTokenError(f"Expected {expected_type} token")
     return payload

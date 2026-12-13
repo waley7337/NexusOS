@@ -4,6 +4,7 @@ All configuration is environment-driven (12-factor). Nothing here is
 hard-coded per environment; the same image runs in dev, staging, and prod.
 """
 import ipaddress
+from datetime import datetime
 from functools import lru_cache
 from typing import Literal
 
@@ -61,6 +62,18 @@ class Settings(BaseSettings):
     # --- Security ---
     SECRET_KEY: str = Field(..., min_length=32)
     JWT_ALGORITHM: str = "HS256"
+    # Issuer and audience written into every token and required on decode,
+    # so a token minted for another service or environment that happens to
+    # share the key is rejected. Per environment: set e.g. JWT_AUDIENCE to
+    # "nexusos-api-staging" on staging.
+    JWT_ISSUER: str = "nexusos"
+    JWT_AUDIENCE: str = "nexusos-api"
+    # Rollout window for tokens issued before issuer/audience existed. Until
+    # this instant, a correctly signed token that has NEITHER claim is still
+    # accepted (a token with a wrong issuer or audience never is). Unset =
+    # strict immediately, which signs every existing session out once. To
+    # avoid that, set it to deploy time + REFRESH_TOKEN_EXPIRE_DAYS.
+    JWT_LEGACY_CLAIMLESS_UNTIL: datetime | None = None
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
 
