@@ -1,0 +1,18 @@
+#!/bin/sh
+# Railway pre-deploy step (railway.toml deploy.preDeployCommand). Runs once
+# per deployment, in the new image, before any new replica takes traffic.
+# A non-zero exit aborts the deployment, so the previous one keeps serving.
+#   1. alembic upgrade head  - schema migrations (idempotent at head)
+#   2. app.db.seed           - permission catalog + system-role backfill
+#                              (idempotent, documented "safe on every deploy")
+# Never prints DATABASE_URL.
+set -eu
+cd /app
+echo "predeploy: alembic upgrade head"
+alembic upgrade head
+echo "predeploy: alembic current = $(alembic current 2>/dev/null | tail -n 1)"
+if [ "${PREDEPLOY_SEED:-true}" = "true" ]; then
+  echo "predeploy: python -m app.db.seed"
+  python -m app.db.seed
+fi
+echo "predeploy: done"

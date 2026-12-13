@@ -1,0 +1,35 @@
+# Railway config-as-code for the NexusOS backend.
+# Reference: https://docs.railway.com/reference/config-as-code
+#
+# Monorepo: the config file does NOT follow the service Root Directory
+# (https://docs.railway.com/deployments/monorepo). In the service settings set
+#   Root Directory    = /ai-business-os/ai-business-os/backend
+#   Config file path  = /ai-business-os/ai-business-os/backend/railway.toml
+# The Dockerfile at the root of the Root Directory is used.
+
+[build]
+builder = "DOCKERFILE"
+# Root-anchored, as in Railway's monorepo examples: frontend-only commits
+# do not redeploy the API.
+watchPatterns = ["/ai-business-os/ai-business-os/backend/**"]
+
+[deploy]
+# Dockerfile deploys run startCommand in exec form (no variable expansion),
+# so wrap it in a shell for $PORT (https://docs.railway.com/deployments/start-command).
+# --no-proxy-headers: client-IP trust lives only in app/core/client_ip.py.
+startCommand = "/bin/sh -c \"exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-proxy-headers\""
+
+# Runs once per deployment, in the new image, with the service variables and
+# private network, before the new deployment starts. If it fails the deploy
+# does not proceed (https://docs.railway.com/guides/pre-deploy-command).
+# A single executable path, so it works whether Railway shell-parses the entry or not.
+preDeployCommand = ["/app/bin/predeploy"]
+
+# Liveness endpoint (no DB dependency). Railway only calls it at the start
+# of a deployment to decide when to switch traffic; database reachability
+# is already proven by the pre-deploy migration.
+healthcheckPath = "/api/v1/health"
+healthcheckTimeout = 120
+
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5
