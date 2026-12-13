@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 import structlog
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -17,6 +18,8 @@ from app.payments.stripe_config import require_tenant_payments_enabled
 from app.repositories.payment_providers import PaymentProviderAccountRepository
 from app.repositories.payments import PaymentRepository
 from app.services.payment_service import PaymentService
+
+PENDING_PROVIDER_INDEX = "ix_payments_company_invoice_pending_provider_uq"
 
 logger = structlog.get_logger("payments.tenant.checkout")
 
@@ -86,23 +89,36 @@ class TenantInvoiceCheckoutService:
             invoice, amount, currency = await self.authority.outstanding_for_checkout(invoice_id)
             existing = None
 
-        if existing is None:
-            payment = await self.authority.create_pending_provider_payment(
-                invoice=invoice,
-                amount=amount,
-                currency=currency,
-                provider_account_id=provider_account.id,
-                idempotency_key=idempotency_key,
-            )
-        else:
-            payment = existing
-            if quantize_money(payment.amount) != quantize_money(amount):
-                payment.amount = quantize_money(amount)
-                await self.db.flush()
+        try:
+            if existing is None:
+                payment = await self.authority.create_pending_provider_payment(
+                    invoice=invoice,
+                    amount=amount,
+                    currency=currency,
+                    provider_account_id=provider_account.id,
+                    idempotency_key=idempotency_key,
+                )
+            else:
+                payment = existing
+                if quantize_money(payment.amount) != quantize_money(amount):
+                    payment.amount = quantize_money(amount)
+                    await self.db.flush()
 
-        # Commit so concurrent checkout requests observe the pending guard
-        # before the Stripe network call.
-        await self.db.commit()
+            # Commit so concurrent checkout requests observe the pending guard
+            # before the Stripe network call.
+            await self.db.commit()
+        except IntegrityError as exc:
+            # A concurrent request created the pending provider payment between
+            # our read and our insert; the partial unique index rejected ours.
+            # That is an expected race, not a server error.
+            if PENDING_PROVIDER_INDEX not in str(exc.orig):
+                raise
+            await self.db.rollback()
+            logger.info("tenant_checkout_concurrent_pending", invoice_id=str(invoice_id))
+            raise ConflictError(
+                "A Stripe checkout is already in progress for this invoice.",
+                details={"reason": "checkout_already_pending"},
+            ) from None
 
         try:
             session = self._create_stripe_session(
