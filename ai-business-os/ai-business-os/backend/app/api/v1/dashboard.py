@@ -33,6 +33,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 
+from app.core.permissions import FINANCE_AGGREGATE_PERMISSIONS
 from app.db.session import get_db
 from app.dependencies.auth import CurrentUser, get_current_active_user
 from app.schemas.response import ApiResponse
@@ -43,11 +44,12 @@ DbSession = Annotated[AsyncSession, Depends(get_db)]
 ActiveUser = Annotated[CurrentUser, Depends(get_current_active_user)]
 
 # Any one of the listed permissions unlocks the figure. Each list mirrors the
-# read endpoint that already exposes the same data: `reports.view` grants
-# finance, CRM and inventory aggregates because GET /reports/summary already
-# returns them to that permission.
+# read endpoint that already exposes the same data: `reports.view` grants the
+# CRM and inventory aggregates because GET /reports/summary returns them to
+# that permission. Finance uses the shared set, which excludes `reports.view`
+# (SEC-4): money needs a finance permission everywhere.
 SECTION_PERMISSIONS: dict[str, frozenset[str]] = {
-    "finance": frozenset({"finance.view", "invoices.read", "reports.view"}),
+    "finance": FINANCE_AGGREGATE_PERMISSIONS,
     "crm.customers": frozenset({"customers.read", "reports.view"}),
     "crm.leads": frozenset({"leads.read", "reports.view"}),
     "crm.deals": frozenset({"deals.read", "reports.view"}),

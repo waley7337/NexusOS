@@ -43,6 +43,22 @@ describe("ReportsPage", () => {
     expect(screen.getByText("3")).toBeInTheDocument();
   });
 
+  it("renders CRM and inventory without a finance section for a role without finance permission (SEC-4)", async () => {
+    // Shape returned to the seeded Viewer role: reports.view, no finance permission.
+    request.mockResolvedValue({
+      period: { fromDate: "2026-09-14", toDate: "2026-10-14" },
+      crm: { customerCount: 7, openLeadCount: 2, openDealCount: 1 },
+      inventory: { lowStockCount: 0 },
+    });
+    renderPage();
+    expect(await screen.findByText("Customers")).toBeInTheDocument();
+    expect(screen.getByText("7")).toBeInTheDocument();
+    expect(screen.getByText("Low Stock Items")).toBeInTheDocument();
+    expect(screen.queryByText("Finance")).not.toBeInTheDocument();
+    expect(screen.queryByText("Payments Collected")).not.toBeInTheDocument();
+    expect(screen.queryByText("Failed to load report")).not.toBeInTheDocument();
+  });
+
   it("keeps API failures distinct from empty metrics and shows readable network errors", async () => {
     request.mockRejectedValue(
       new ApiRequestError("Network error — the API is unreachable or blocked by CORS. Check VITE_API_BASE_URL and backend CORS_ORIGINS.", [
