@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 /** Mirrors the backend's `RegisterRequest`/`ResetPasswordRequest` password
  * rule (`app/schemas/auth.py`): at least 8 characters, letters and numbers. */

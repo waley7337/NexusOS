@@ -24,17 +24,18 @@ Design notes:
     or transactions here).
   * One shared `redis.asyncio` client, created lazily and reused across
     requests (a connection pool, not one connection per request).
-  * Fails OPEN on Redis errors (connection refused, timeout, etc.), logging
-    a warning. Rationale: Redis being down must not become an auth outage —
-    availability of the login flow outweighs rate-limit enforcement during
-    an infrastructure incident. This is a deliberate, documented trade-off,
-    not an oversight.
-  * Never a fake in-memory limiter: a single-process counter would silently
-    stop working the moment the app runs behind more than one instance,
-    which is worse than an honestly-absent limiter. Redis is the only
-    backing store used, matching how this would run in production.
+  * On Redis errors (connection refused, timeout, TLS failure, or a
+    provider rejection such as Upstash's free-tier "ERR max requests limit
+    exceeded") the request is NOT allowed unchecked: it is counted by a
+    bounded in-process fallback (`LocalFallbackLimiter`) with the same limit
+    and window, and a warning is logged. Owner decision (13 Dec 2026): an
+    infrastructure incident must neither become an auth outage nor allow
+    unrestricted authentication attempts. The fallback is per process
+    (see deploy/render-free/LIMITATIONS.md); Redis stays the primary,
+    shared store.
 """
 import time
+from collections import OrderedDict
 
 import structlog
 from fastapi import Request
@@ -53,11 +54,22 @@ _redis_client: Redis | None = None
 def get_redis_client() -> Redis:
     global _redis_client
     if _redis_client is None:
+        url = str(settings.REDIS_URL)
+        # rediss:// = TLS. redis-py 5 verifies the certificate chain
+        # (ssl_cert_reqs=required) but NOT the hostname unless asked; full
+        # verification is mandatory (owner decision, 13 Dec 2026).
+        tls = {"ssl_check_hostname": True} if url.startswith("rediss://") else {}
         _redis_client = Redis.from_url(
-            str(settings.REDIS_URL),
+            url,
+            **tls,
             decode_responses=True,
-            socket_connect_timeout=1,
-            socket_timeout=1,
+            socket_connect_timeout=settings.REDIS_CONNECT_TIMEOUT_SECONDS,
+            socket_timeout=settings.REDIS_SOCKET_TIMEOUT_SECONDS,
+            # redis-py 5 sends CLIENT SETINFO (two commands) on every new
+            # connection. Metered providers (Upstash free: commands/month)
+            # count them; they carry no value here.
+            lib_name=None,
+            lib_version=None,
         )
     return _redis_client
 
@@ -69,19 +81,89 @@ async def close_redis_client() -> None:
         _redis_client = None
 
 
+class LocalFallbackLimiter:
+    """Bounded in-process fixed-window counters, used ONLY while Redis is
+    unreachable or rejects commands (e.g. Upstash "ERR max requests limit
+    exceeded"). Owner decision (13 Dec): an infrastructure incident must not
+    turn into unrestricted authentication attempts.
+
+    Guarantees:
+      * Same `limit` / `window_seconds` as the Redis path, so a client gets
+        at most `limit` attempts per window from each app process.
+      * Memory is bounded: at most `max_keys` counters. Counters from past
+        windows are pruned first; if the table is still full, new identities
+        share one overflow counter per (prefix, window), which is itself
+        limited, so rotating identities cannot buy unlimited attempts or
+        unbounded memory.
+      * No awaits inside `hit`, so it is atomic on the event loop.
+
+    Limits (documented): counters are per process. With N instances a
+    client gets at most N x limit attempts per window while Redis is down
+    (Render free runs one instance), and counters reset on restart.
+    """
+
+    def __init__(self, max_keys: int) -> None:
+        self.max_keys = max_keys
+        # key -> (count, window_end_epoch); insertion order ~ creation time.
+        self._counts: OrderedDict[str, tuple[int, int]] = OrderedDict()
+
+    def _prune(self, now: float) -> None:
+        expired = [k for k, (_, end) in self._counts.items() if end <= now]
+        for k in expired:
+            del self._counts[k]
+
+    def hit(self, key: str, *, window_seconds: int, now: float | None = None) -> int:
+        now = time.time() if now is None else now
+        window = int(now) // window_seconds
+        window_end = (window + 1) * window_seconds
+        bucket = f"{key}:{window}"
+        if bucket not in self._counts and len(self._counts) >= self.max_keys:
+            self._prune(now)
+            if len(self._counts) >= self.max_keys:
+                prefix = key.split(":", 1)[0]
+                bucket = f"__overflow__:{prefix}:{window}"
+                if bucket not in self._counts:
+                    # Make room for the shared overflow counter itself.
+                    self._counts.popitem(last=False)
+        count, _ = self._counts.get(bucket, (0, window_end))
+        count += 1
+        self._counts[bucket] = (count, window_end)
+        return count
+
+    def __len__(self) -> int:
+        return len(self._counts)
+
+_fallback: LocalFallbackLimiter | None = None
+
+
+def get_fallback_limiter() -> LocalFallbackLimiter:
+    global _fallback
+    if _fallback is None:
+        _fallback = LocalFallbackLimiter(settings.RATE_LIMIT_FALLBACK_MAX_KEYS)
+    return _fallback
+
+
 class RateLimiter:
     """Fixed-window limiter: `limit` requests per `window_seconds`, keyed by
     an arbitrary caller-supplied identity string (IP, email, etc.)."""
 
-    def __init__(self, redis: Redis, *, limit: int, window_seconds: int):
+    def __init__(
+        self,
+        redis: Redis,
+        *,
+        limit: int,
+        window_seconds: int,
+        fallback: LocalFallbackLimiter | None = None,
+    ):
         self.redis = redis
         self.limit = limit
         self.window_seconds = window_seconds
+        self.fallback = fallback if fallback is not None else get_fallback_limiter()
 
     async def check(self, key: str) -> None:
         """Raises `RateLimitExceededError` if `key` has exceeded its budget
-        for the current window. Fails open (allows the request) on any
-        Redis-level error, logging a warning rather than raising."""
+        for the current window. On any Redis-level error the bounded local
+        fallback counts the request instead, so the limit still applies."""
         window = int(time.time()) // self.window_seconds
         redis_key = f"ratelimit:{key}:{window}"
         try:
@@ -90,9 +172,14 @@ class RateLimiter:
                 # Only the request that created the counter sets its TTL —
                 # avoids resetting the window's expiry on every hit.
                 await self.redis.expire(redis_key, self.window_seconds)
-        except RedisError:
-            logger.warning("rate_limit.backend_unavailable", key_prefix=key.split(":")[0])
-            return
+        except RedisError as exc:
+            logger.warning(
+                "rate_limit.backend_unavailable",
+                key_prefix=key.split(":")[0],
+                error=type(exc).__name__,
+                fallback="local",
+            )
+            count = self.fallback.hit(key, window_seconds=self.window_seconds)
 
         if count > self.limit:
             raise RateLimitExceededError(

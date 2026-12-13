@@ -263,8 +263,15 @@ class AgentOrchestrator:
                 # Execute all read-only tool calls.
                 tool_result_messages: list[ProviderMessage] = []
                 for tc in response.tool_calls:
-                    result = await self._execute_tool(tc, db=db, user=user)
-                    tool_calls_made.append(tc.name)
+                    # tool_calls_made lists tools that ran (the frontend shows
+                    # it as an indicator), so a refused call is reported to
+                    # the model but not recorded as made.
+                    refusal = self._tool_refusal(tc, user=user)
+                    if refusal is not None:
+                        result = refusal
+                    else:
+                        result = await self._execute_tool(tc, db=db, user=user)
+                        tool_calls_made.append(tc.name)
                     tool_result_messages.append(_tool_result_message(tc, result))
 
                 # Append tool results to wire and continue.
@@ -294,18 +301,11 @@ class AgentOrchestrator:
             tool_calls_made=tool_calls_made,
         )
 
-    async def _execute_tool(
-        self,
-        tc: ToolCall,
-        db: AsyncSession,
-        user: CurrentUser,
-    ) -> dict:
-        """Validate args and execute a single tool call.
-
-        Security: permission and tenant checks are enforced here.
-        Invalid args produce an error dict (not an exception) so the model
-        can explain the failure to the user.
-        """
+    def _tool_refusal(self, tc: ToolCall, *, user: CurrentUser) -> dict | None:
+        """Checks that must pass before a tool may run: the tool exists, the
+        caller holds its permissions (from the DB, never from model claims),
+        and it is not a write tool (writes need explicit confirmation).
+        Returns the error dict to send back to the model, or None."""
         td = tool_registry.get(tc.name)
 
         # Unknown tool — never execute.
@@ -328,6 +328,26 @@ class AgentOrchestrator:
                 name=tc.name,
             )
             return {"error": "Write operation requires explicit user confirmation."}
+        return None
+
+    async def _execute_tool(
+        self,
+        tc: ToolCall,
+        db: AsyncSession,
+        user: CurrentUser,
+    ) -> dict:
+        """Validate args and execute a single tool call.
+
+        Security: permission and tenant checks are enforced here.
+        Invalid args produce an error dict (not an exception) so the model
+        can explain the failure to the user.
+        """
+        refusal = self._tool_refusal(tc, user=user)
+        if refusal is not None:
+            return refusal
+        td = tool_registry.get(tc.name)
+        if td is None:  # unreachable: _tool_refusal rejects unknown tools
+            return {"error": f"Tool {tc.name!r} is not registered."}
 
         # Validate arguments with Pydantic (inline import to avoid circular).
         try:

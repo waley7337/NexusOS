@@ -4,6 +4,7 @@ All configuration is environment-driven (12-factor). Nothing here is
 hard-coded per environment; the same image runs in dev, staging, and prod.
 """
 import ipaddress
+from datetime import datetime
 from functools import lru_cache
 from typing import Literal
 
@@ -61,6 +62,18 @@ class Settings(BaseSettings):
     # --- Security ---
     SECRET_KEY: str = Field(..., min_length=32)
     JWT_ALGORITHM: str = "HS256"
+    # Issuer and audience written into every token and required on decode,
+    # so a token minted for another service or environment that happens to
+    # share the key is rejected. Per environment: set e.g. JWT_AUDIENCE to
+    # "nexusos-api-staging" on staging.
+    JWT_ISSUER: str = "nexusos"
+    JWT_AUDIENCE: str = "nexusos-api"
+    # Rollout window for tokens issued before issuer/audience existed. Until
+    # this instant, a correctly signed token that has NEITHER claim is still
+    # accepted (a token with a wrong issuer or audience never is). Unset =
+    # strict immediately, which signs every existing session out once. To
+    # avoid that, set it to deploy time + REFRESH_TOKEN_EXPIRE_DAYS.
+    JWT_LEGACY_CLAIMLESS_UNTIL: datetime | None = None
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
 
@@ -94,6 +107,19 @@ class Settings(BaseSettings):
     DB_ECHO: bool = False
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
+    # TLS mode passed to asyncpg as `ssl=` (see app/db/engine_options.py).
+    # Unset: taken from `?sslmode=`/`?ssl=` in DATABASE_URL, else asyncpg's
+    # default. Set e.g. `require` for any database reached over the internet
+    # (Render external URL, Neon). Never put `?sslmode=` handling elsewhere:
+    # asyncpg rejects it, so engine_options strips it from the URL.
+    DB_SSL_MODE: Literal[
+        "disable", "allow", "prefer", "require", "verify-ca", "verify-full"
+    ] | None = None
+    # `direct`: a real Postgres server (Render internal URL, Neon direct
+    # endpoint). `pgbouncer_transaction`: a transaction-mode pooler (Neon
+    # `-pooler` endpoint); disables asyncpg prepared-statement caching, which
+    # does not survive transaction pooling.
+    DB_POOL_MODE: Literal["direct", "pgbouncer_transaction"] = "direct"
 
     _normalize_database_url = field_validator("DATABASE_URL", mode="before")(
         _with_asyncpg_driver
@@ -101,6 +127,12 @@ class Settings(BaseSettings):
 
     # --- Redis ---
     REDIS_URL: RedisDsn = Field(default=RedisDsn("redis://localhost:6379/0"))
+    # Rate-limiter client timeouts. 1s suits a same-region private network;
+    # a TLS endpoint across the internet (Upstash `rediss://`, the production
+    # setup in deploy/render-free) may need ~2s for the first handshake. On timeout
+    # the limiter fails open, so a too-small value silently disables it.
+    REDIS_SOCKET_TIMEOUT_SECONDS: float = 1.0
+    REDIS_CONNECT_TIMEOUT_SECONDS: float = 1.0
 
     # --- Rate limiting ---
     RATE_LIMIT_PER_MINUTE: int = 120
@@ -109,6 +141,10 @@ class Settings(BaseSettings):
     # trip across unrelated tests). The RateLimiter class itself is still
     # covered directly by dedicated unit tests regardless of this flag.
     RATE_LIMIT_ENABLED: bool = True
+    # Upper bound on in-process fallback counters used only while Redis is
+    # unavailable (app.core.rate_limit.LocalFallbackLimiter). 10k entries is
+    # a few MB at most; beyond it new identities share an overflow counter.
+    RATE_LIMIT_FALLBACK_MAX_KEYS: int = Field(default=10_000, ge=100, le=1_000_000)
 
     # --- Trusted-proxy boundary (Part 3.1 remediation, SEC-001/SEC-003) ---
     # Centralized, explicit trust boundary consumed by `app.core.client_ip`.
@@ -263,6 +299,25 @@ def validate_production_config(cfg: Settings) -> None:
             "TRUSTED_PROXY_MODE=static but TRUSTED_PROXY_NETWORKS is empty — this "
             "trusts nothing while claiming to trust something; either list the "
             "deployment's real proxy/edge CIDR ranges or set TRUSTED_PROXY_MODE=none."
+        )
+
+    # Transport security to the data stores (owner decision, 13 Dec 2026):
+    # full certificate AND hostname verification, never silently weaker.
+    from app.db.engine_options import engine_options_from_settings
+
+    db_ssl = engine_options_from_settings(cfg).ssl_mode
+    if db_ssl != "verify-full":
+        errors.append(
+            f"Database TLS must be verify-full in production (DB_SSL_MODE or "
+            f"?sslmode=), found {db_ssl!r}; certificate and hostname "
+            f"verification are mandatory."
+        )
+    redis_url = str(cfg.REDIS_URL)
+    if not redis_url.startswith("rediss://"):
+        errors.append("REDIS_URL must use rediss:// (TLS) in production.")
+    elif "ssl_cert_reqs" in redis_url and "ssl_cert_reqs=required" not in redis_url:
+        errors.append(
+            "REDIS_URL must not weaken certificate verification (ssl_cert_reqs) in production."
         )
 
     if errors:

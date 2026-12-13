@@ -3,7 +3,13 @@
 All queries are tenant-scoped. Aggregations use server-side SQL so large
 datasets do not require fetching all rows to the application layer.
 
-Permissions: reports.view
+Permissions:
+  * reports.view gates the endpoint and grants the CRM and inventory counts.
+  * The finance section (invoice totals by status, net payments collected)
+    is included only for holders of a permission in
+    `FINANCE_AGGREGATE_PERMISSIONS` (finance.view or invoices.read). For
+    anyone else it is omitted and its queries are not run; it is not returned
+    as zero, which would look like data (SEC-4, mirrors /dashboard/metrics).
 """
 from __future__ import annotations
 
@@ -12,6 +18,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
+from app.core.permissions import can_view_finance_aggregates
 from app.dependencies.auth import CurrentUser, get_current_active_user, require_permission
 from app.db.session import get_db
 from app.models.enums import DealStatus, InvoiceStatus, PaymentStatus, PipelineStage
@@ -62,7 +69,58 @@ async def get_report_summary(
 
     company_id = str(user.company_id)
 
-    # Finance: invoice counts + totals by status
+    data: dict = {"period": {"fromDate": str(from_date), "toDate": str(to_date)}}
+    if can_view_finance_aggregates(user):
+        data["finance"] = await _finance_summary(db, company_id, from_date, to_date)
+
+    # CRM: pipeline counts (open = not WON/LOST — matches dashboard SQL)
+    crm_rows = (
+        await db.execute(
+            text(
+                f"""
+                SELECT
+                  (SELECT COUNT(*) FROM customers WHERE company_id = :company_id AND deleted_at IS NULL) AS customer_count,
+                  (SELECT COUNT(*) FROM leads WHERE company_id = :company_id AND deleted_at IS NULL AND pipeline_stage NOT IN ({_CLOSED_LEAD_SQL})) AS open_lead_count,
+                  (SELECT COUNT(*) FROM deals WHERE company_id = :company_id AND deleted_at IS NULL AND status NOT IN ({_CLOSED_DEAL_SQL})) AS open_deal_count
+                """
+            ),
+            {"company_id": company_id},
+        )
+    ).fetchone()
+
+    # Inventory: low-stock count
+    low_stock_row = (
+        await db.execute(
+            text(
+                """
+                SELECT COUNT(*) AS low_stock_count
+                FROM inventory
+                WHERE company_id = :company_id
+                  AND deleted_at IS NULL
+                  AND quantity <= minimum_quantity
+                """
+            ),
+            {"company_id": company_id},
+        )
+    ).fetchone()
+
+    data["crm"] = {
+        "customerCount": int(crm_rows.customer_count) if crm_rows else 0,
+        "openLeadCount": int(crm_rows.open_lead_count) if crm_rows else 0,
+        "openDealCount": int(crm_rows.open_deal_count) if crm_rows else 0,
+    }
+    data["inventory"] = {
+        "lowStockCount": int(low_stock_row.low_stock_count) if low_stock_row else 0,
+    }
+    return ApiResponse.ok(data=data)
+
+
+async def _finance_summary(
+    db: AsyncSession, company_id: str, from_date: date, to_date: date
+) -> dict:
+    """Invoice counts and totals by status, and net payments collected.
+
+    Only called for callers who may see finance aggregates."""
     invoice_rows = (
         await db.execute(
             text(
@@ -110,54 +168,10 @@ async def get_report_summary(
         )
     ).fetchone()
 
-    # CRM: pipeline counts (open = not WON/LOST — matches dashboard SQL)
-    crm_rows = (
-        await db.execute(
-            text(
-                f"""
-                SELECT
-                  (SELECT COUNT(*) FROM customers WHERE company_id = :company_id AND deleted_at IS NULL) AS customer_count,
-                  (SELECT COUNT(*) FROM leads WHERE company_id = :company_id AND deleted_at IS NULL AND pipeline_stage NOT IN ({_CLOSED_LEAD_SQL})) AS open_lead_count,
-                  (SELECT COUNT(*) FROM deals WHERE company_id = :company_id AND deleted_at IS NULL AND status NOT IN ({_CLOSED_DEAL_SQL})) AS open_deal_count
-                """
-            ),
-            {"company_id": company_id},
-        )
-    ).fetchone()
-
-    # Inventory: low-stock count
-    low_stock_row = (
-        await db.execute(
-            text(
-                """
-                SELECT COUNT(*) AS low_stock_count
-                FROM inventory
-                WHERE company_id = :company_id
-                  AND deleted_at IS NULL
-                  AND quantity <= minimum_quantity
-                """
-            ),
-            {"company_id": company_id},
-        )
-    ).fetchone()
-
-    return ApiResponse.ok(
-        data={
-            "period": {"fromDate": str(from_date), "toDate": str(to_date)},
-            "finance": {
-                "invoicesByStatus": invoice_summary,
-                "paymentsCollected": {
-                    "count": int(payment_rows.count) if payment_rows else 0,
-                    "netPaid": str(payment_rows.net_paid) if payment_rows else "0",
-                },
-            },
-            "crm": {
-                "customerCount": int(crm_rows.customer_count) if crm_rows else 0,
-                "openLeadCount": int(crm_rows.open_lead_count) if crm_rows else 0,
-                "openDealCount": int(crm_rows.open_deal_count) if crm_rows else 0,
-            },
-            "inventory": {
-                "lowStockCount": int(low_stock_row.low_stock_count) if low_stock_row else 0,
-            },
-        }
-    )
+    return {
+        "invoicesByStatus": invoice_summary,
+        "paymentsCollected": {
+            "count": int(payment_rows.count) if payment_rows else 0,
+            "netPaid": str(payment_rows.net_paid) if payment_rows else "0",
+        },
+    }

@@ -3,8 +3,9 @@
  *
  * Responsibilities:
  *  - attach the access token to every request
- *  - transparently refresh on 401 (single-flight: concurrent 401s share one
- *    refresh call), then retry the original request
+ *  - transparently refresh on 401 (single-flight: concurrent 401s in a tab
+ *    share one refresh call; tabs coordinate through a Web Lock and the
+ *    shared token store), then retry the original request
  *  - unwrap the standard envelope so callers work with `data` directly
  */
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
@@ -39,22 +40,57 @@ function expireSession() {
   }
 }
 
-async function refreshAccessToken(): Promise<string | null> {
-  const { refreshToken, setTokens } = useAuthStore.getState();
-  if (!refreshToken) return null;
-  try {
-    const res = await axios.post<ApiResponse<{ accessToken: string; refreshToken: string }>>(
-      `${env.apiBaseUrl}/auth/refresh`,
-      { refreshToken },
-    );
-    const tokens = res.data.data;
-    if (!tokens) throw new Error("No tokens in refresh response");
-    setTokens(tokens.accessToken, tokens.refreshToken);
-    return tokens.accessToken;
-  } catch {
-    expireSession();
-    return null;
+/**
+ * Runs `fn` while holding a cross-tab lock where the browser supports the Web
+ * Locks API, so two tabs never present the same refresh token at once.
+ * Tokens live in localStorage, which all tabs share; without this, tabs whose
+ * access tokens expire together race on one refresh token, and the backend
+ * (correctly) lets only one of them rotate it.
+ */
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (locks?.request) {
+    return locks.request("nexus-auth-refresh", fn);
   }
+  return fn();
+}
+
+/** Pulls tokens another tab may have written to localStorage meanwhile. */
+async function rehydrateTokens(): Promise<void> {
+  await useAuthStore.persist?.rehydrate();
+}
+
+async function refreshAccessToken(): Promise<string | null> {
+  const sentWith = useAuthStore.getState().refreshToken;
+  return withRefreshLock(async () => {
+    await rehydrateTokens();
+    const { accessToken, refreshToken, setTokens } = useAuthStore.getState();
+    if (!refreshToken) return null;
+    // Another tab already rotated the token while this one waited: use its
+    // result instead of presenting a token the server has retired (which
+    // reuse detection would treat as theft and revoke every session).
+    if (refreshToken !== sentWith && accessToken) return accessToken;
+    try {
+      const res = await axios.post<ApiResponse<{ accessToken: string; refreshToken: string }>>(
+        `${env.apiBaseUrl}/auth/refresh`,
+        { refreshToken },
+      );
+      const tokens = res.data.data;
+      if (!tokens) throw new Error("No tokens in refresh response");
+      setTokens(tokens.accessToken, tokens.refreshToken);
+      return tokens.accessToken;
+    } catch {
+      // A browser without Web Locks can still lose a race to another tab;
+      // if that tab stored a newer pair, adopt it rather than logging out.
+      await rehydrateTokens();
+      const latest = useAuthStore.getState();
+      if (latest.refreshToken && latest.refreshToken !== refreshToken && latest.accessToken) {
+        return latest.accessToken;
+      }
+      expireSession();
+      return null;
+    }
+  });
 }
 
 api.interceptors.response.use(

@@ -177,14 +177,27 @@ async def _sync_system_role_permissions_into(db: AsyncSession) -> int:
     return added
 
 
-async def run_seed() -> None:
+async def run_seed(*, dry_run: bool = False) -> tuple[int, int]:
+    """Apply the seed, or with ``dry_run`` compute it and roll back.
+
+    The dry run executes exactly the code path of a real run inside one
+    transaction and then rolls it back, so its counts are what a real run
+    would change at this moment (release step: ``migrate.sh check``).
+    """
     async with AsyncSessionLocal() as db:
         created = await _seed_permissions_into(db)
         added = await _sync_system_role_permissions_into(db)
-        await db.commit()
-        print(f"permissions: {created} created")
-        print(f"system role_permissions: {added} grants added")
+        if dry_run:
+            await db.rollback()
+        else:
+            await db.commit()
+    would = "would be " if dry_run else ""
+    print(f"permissions: {created} {would}created")
+    print(f"system role_permissions: {added} grants {would}added")
+    return created, added
 
 
 if __name__ == "__main__":
-    asyncio.run(run_seed())
+    import sys
+
+    asyncio.run(run_seed(dry_run="--dry-run" in sys.argv[1:]))

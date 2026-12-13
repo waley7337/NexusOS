@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { PIPELINE_STAGES } from "../types";
 
 export const leadFormSchema = z.object({

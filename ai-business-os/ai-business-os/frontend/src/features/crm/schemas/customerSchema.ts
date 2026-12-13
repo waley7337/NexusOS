@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { CUSTOMER_STATUSES } from "../types";
 
 export const customerFormSchema = z.object({

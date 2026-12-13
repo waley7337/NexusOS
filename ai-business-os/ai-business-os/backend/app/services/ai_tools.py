@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.permissions import can_view_finance_aggregates
 from app.dependencies.auth import CurrentUser
 
 logger = structlog.get_logger("app.ai.tools")
@@ -537,23 +538,33 @@ async def _exec_tasks_list(
 async def _exec_reports_summary(
     args: dict, db: AsyncSession, user: CurrentUser
 ) -> dict:
-    """30-day KPI summary reused from the /reports/summary endpoint logic."""
+    """30-day KPI summary reused from the /reports/summary endpoint logic.
+
+    Like the endpoint, invoice totals are included only for callers who may
+    see finance aggregates (SEC-4); `reports.view` alone grants the CRM part.
+    """
     company_id = str(user.company_id)
     to_date = date.today()
     from_date = to_date - timedelta(days=30)
 
-    invoice_rows = (
-        await db.execute(
-            text(
-                "SELECT status, COUNT(*) AS count, COALESCE(SUM(total), 0) AS total_amount "
-                "FROM invoices "
-                "WHERE company_id = :cid AND deleted_at IS NULL "
-                "AND issue_date BETWEEN :fd AND :td "
-                "GROUP BY status"
-            ),
-            {"cid": company_id, "fd": from_date, "td": to_date},
-        )
-    ).fetchall()
+    result: dict = {"period": {"from": str(from_date), "to": str(to_date)}}
+    if can_view_finance_aggregates(user):
+        invoice_rows = (
+            await db.execute(
+                text(
+                    "SELECT status, COUNT(*) AS count, COALESCE(SUM(total), 0) AS total_amount "
+                    "FROM invoices "
+                    "WHERE company_id = :cid AND deleted_at IS NULL "
+                    "AND issue_date BETWEEN :fd AND :td "
+                    "GROUP BY status"
+                ),
+                {"cid": company_id, "fd": from_date, "td": to_date},
+            )
+        ).fetchall()
+        result["finance_invoices"] = {
+            row.status: {"count": row.count, "total": str(row.total_amount)}
+            for row in invoice_rows
+        }
 
     crm_row = (
         await db.execute(
@@ -566,17 +577,11 @@ async def _exec_reports_summary(
         )
     ).fetchone()
 
-    return {
-        "period": {"from": str(from_date), "to": str(to_date)},
-        "finance_invoices": {
-            row.status: {"count": row.count, "total": str(row.total_amount)}
-            for row in invoice_rows
-        },
-        "crm": {
-            "customers": crm_row.customers if crm_row else 0,
-            "open_leads": crm_row.open_leads if crm_row else 0,
-        },
+    result["crm"] = {
+        "customers": crm_row.customers if crm_row else 0,
+        "open_leads": crm_row.open_leads if crm_row else 0,
     }
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -783,7 +788,7 @@ tool_registry.register(ToolDefinition(
 
 tool_registry.register(ToolDefinition(
     name="reports_summary",
-    description="Get a high-level KPI summary for the last 30 days across Finance and CRM.",
+    description="Get a high-level KPI summary for the last 30 days across Finance (if permitted) and CRM.",
     parameters_schema={
         "type": "object",
         "properties": {},

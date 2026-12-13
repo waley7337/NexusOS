@@ -14,10 +14,7 @@ export function useCountUp(target: number): number {
   const [value, setValue] = useState(prefersReducedMotion ? target : 0);
 
   useEffect(() => {
-    if (prefersReducedMotion) {
-      setValue(target);
-      return;
-    }
+    if (prefersReducedMotion) return;
 
     // 1.1s on the expo-out curve (Part 04 convergence, Commit E). At 600ms
     // on the interaction curve the count read as a glitch rather than a
@@ -32,5 +29,6 @@ export function useCountUp(target: number): number {
     return () => controls.stop();
   }, [target, prefersReducedMotion]);
 
-  return value;
+  // Under reduced motion the target is returned directly, no animation.
+  return prefersReducedMotion ? target : value;
 }

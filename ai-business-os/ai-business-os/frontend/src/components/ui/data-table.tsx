@@ -89,6 +89,10 @@ export function DataTable<TData>({
     return [selectColumn, ...userColumns];
   }, [selectable, userColumns]);
 
+  // TanStack Table returns a mutable table instance, which the React Compiler
+  // cannot memoise safely, so it skips this component. That is expected for
+  // this library (not a defect); the rule only reports the skip.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data,
     columns,

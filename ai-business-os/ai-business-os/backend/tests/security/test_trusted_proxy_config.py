@@ -57,6 +57,9 @@ def _settings(**overrides) -> Settings:
 def _prod_settings(**overrides) -> Settings:
     base: dict = dict(
         ENVIRONMENT="production",
+        # Full TLS verification to both data stores is mandatory in production.
+        DB_SSL_MODE="verify-full",
+        REDIS_URL="rediss://default:pw@cache.example.com:6379/0",
         DEBUG=False,
         SECRET_KEY="a-perfectly-unique-production-secret-key-value-1234",
         DATABASE_URL="postgresql+asyncpg://prod:prod@db.internal:5432/prod",

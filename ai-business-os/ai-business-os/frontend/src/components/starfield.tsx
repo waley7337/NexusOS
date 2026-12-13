@@ -424,7 +424,6 @@ export function Starfield({ className, stage }: StarfieldProps) {
     };
     // The loop reads `stage` through stageRef, never through this closure,
     // so it is intentionally set up once for the life of the canvas.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
