@@ -1,0 +1,98 @@
+# Render Blueprint for the NexusOS backend (EUR 0 a month).
+#
+# Approved architecture (owner, 2026-12-13): Render Free runs the API, Neon
+# Free (EU, Frankfurt) is the database, Upstash Free is Redis, Vercel serves
+# the frontends. Render Postgres and Render Key Value are NOT used: the free
+# Render database expires 30 days after creation (the old `nexusos-db` expired
+# on 22 Nov and could not be recovered), and Render Key Value isn't needed.
+#
+# Status: DRAFT. Nothing here has been applied. Applying a Blueprint creates
+# resources; that is the owner's step (deploy/render-free/RUNBOOK.md).
+# Spec: https://render.com/docs/blueprint-spec (checked 2026-12-13).
+#
+#   - plan: free is explicit. Omitted, Render picks a PAID default
+#     (web `0.5c-512mb`).
+#   - autoDeployTrigger: "off". Render's default for a new service is `commit`
+#     (every push to main deploys). Off means a deploy happens only when the
+#     owner clicks Manual Deploy after the release is qualified. `checksPass`
+#     ("Trigger a deploy only if the linked branch's CI checks pass") is the
+#     alternative once main has required checks.
+#   - Secrets are `sync: false`: Render prompts for them only when the
+#     Blueprint is first created and ignores them on later syncs.
+#   - Blueprint Auto Sync: by default Render applies changes to this file on
+#     every push to the linked branch. Turn it off on the Blueprint's settings
+#     page, so infrastructure changes are applied deliberately.
+#
+# Design and evidence: deploy/render-free/DATA-STORES.md, ENVIRONMENT.md,
+# LIMITATIONS.md, SEC-001.md, COST-GUARDRAILS.md.
+
+services:
+  - type: web
+    name: nexusos-api
+    runtime: docker
+    plan: free
+    region: frankfurt                  # same AWS region as Neon aws-eu-central-1
+    branch: main
+    rootDir: ai-business-os/ai-business-os/backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health    # liveness, no DB or Redis access (doesn't wake Neon)
+    autoDeployTrigger: "off"
+    envVars:
+      # --- runtime ---
+      - key: ENVIRONMENT
+        value: production
+      - key: MIGRATE_ON_START          # free web services have no preDeployCommand
+        value: "true"
+      - key: WEB_CONCURRENCY
+        value: "1"
+      # --- database: Neon Free, DIRECT endpoint (not -pooler) ---
+      - key: DATABASE_URL              # Neon nexusos-prod, DIRECT host: postgresql://USER:PASSWORD@ep-...eu-central-1.aws.neon.tech/nexusos?sslmode=require&channel_binding=require
+        sync: false
+      - key: DB_SSL_MODE               # overrides ?sslmode= in the URL; system CA bundle below
+        value: verify-full
+      - key: PGSSLROOTCERT
+        value: /etc/ssl/certs/ca-certificates.crt
+      - key: DB_POOL_MODE              # direct endpoint; use pgbouncer_transaction only with a -pooler host
+        value: direct
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      # --- Redis: Upstash Free (TLS is always on) ---
+      - key: REDIS_URL                 # Upstash nexusos-ratelimit (TCP, not REST): rediss://default:TOKEN@ENDPOINT:PORT
+        sync: false
+      - key: REDIS_CONNECT_TIMEOUT_SECONDS
+        value: "2"
+      - key: REDIS_SOCKET_TIMEOUT_SECONDS
+        value: "2"
+      # --- secrets ---
+      - key: SECRET_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: EMAIL_FROM                # the Resend-verified sender; owner-specific
+        sync: false
+      # --- web security ---
+      - key: CORS_ORIGINS
+        value: '["https://nexuops.com","https://nexus-os-omega-two.vercel.app"]'
+      - key: FRONTEND_URL
+        value: https://nexuops.com
+      - key: JWT_ISSUER
+        value: nexusos
+      - key: JWT_AUDIENCE
+        value: nexusos-api
+      # JWT_LEGACY_CLAIMLESS_UNTIL: set by hand in the dashboard (ENVIRONMENT.md).
+      - key: HSTS_ENABLED              # Render terminates TLS and redirects HTTP to HTTPS
+        value: "true"
+      - key: TRUSTED_PROXY_MODE        # SEC-001: Render documents no inbound proxy CIDR
+        value: none
+      # --- payments stay off until the owner enables them ---
+      - key: STRIPE_TENANT_PAYMENTS_ENABLED
+        value: "false"
+      - key: STRIPE_BILLING_ENABLED
+        value: "false"
