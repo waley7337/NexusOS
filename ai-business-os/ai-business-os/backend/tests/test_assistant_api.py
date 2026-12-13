@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-must-be-32-chars-long!!")
 os.environ.setdefault(
@@ -112,7 +112,10 @@ class TestProviderStatus:
         # Ensure we're testing without a key.
         session = _register(client, "status-nokey")
         with patch("app.services.ai_provider.ProviderRegistry.default") as mock_default:
-            mock_provider = AsyncMock()
+            # ProviderRegistry.default() and LLMProvider.is_available() are
+            # synchronous; an AsyncMock would make is_available() return a
+            # coroutine instead of a bool.
+            mock_provider = MagicMock()
             mock_provider.is_available.return_value = False
             mock_provider.model_name = "none"
             mock_default.return_value = mock_provider
@@ -129,7 +132,7 @@ class TestProviderStatus:
     def test_status_with_key_shows_available(self, client):
         session = _register(client, "status-withkey")
         with patch("app.services.ai_provider.ProviderRegistry.default") as mock_default:
-            mock_provider = AsyncMock()
+            mock_provider = MagicMock()
             mock_provider.is_available.return_value = True
             mock_provider.model_name = "gpt-4o-mini"
             mock_default.return_value = mock_provider
