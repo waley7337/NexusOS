@@ -20,9 +20,14 @@ const reportErrorMessage = (error: unknown) =>
       ? error.message
       : "Could not load this report.";
 
+/**
+ * `finance` is present only when the signed-in user holds a finance
+ * permission (finance.view or invoices.read). `reports.view` alone returns
+ * CRM and inventory only. An absent section means "not permitted", never zero.
+ */
 interface ReportSummary {
   period: { fromDate: string; toDate: string };
-  finance: {
+  finance?: {
     invoicesByStatus: Record<string, { count: number; totalAmount: string }>;
     paymentsCollected: { count: number; netPaid: string };
   };
@@ -98,25 +103,27 @@ export function ReportsPage() {
         />
       ) : data ? (
         <div className="flex flex-col gap-6">
-          {/* Finance section */}
-          <section>
-            <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">Finance</h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricCard
-                label="Payments Collected"
-                value={`${data.finance.paymentsCollected.count} payments`}
-                sub={`Net paid: ${Number(data.finance.paymentsCollected.netPaid).toFixed(2)}`}
-              />
-              {Object.entries(data.finance.invoicesByStatus).map(([status, info]) => (
+          {/* Finance section — only for users with a finance permission */}
+          {data.finance && (
+            <section>
+              <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">Finance</h2>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <MetricCard
-                  key={status}
-                  label={`Invoices — ${status.replace(/_/g, " ")}`}
-                  value={`${info.count} invoices`}
-                  sub={`Total: ${Number(info.totalAmount).toFixed(2)}`}
+                  label="Payments Collected"
+                  value={`${data.finance.paymentsCollected.count} payments`}
+                  sub={`Net paid: ${Number(data.finance.paymentsCollected.netPaid).toFixed(2)}`}
                 />
-              ))}
-            </div>
-          </section>
+                {Object.entries(data.finance.invoicesByStatus).map(([status, info]) => (
+                  <MetricCard
+                    key={status}
+                    label={`Invoices — ${status.replace(/_/g, " ")}`}
+                    value={`${info.count} invoices`}
+                    sub={`Total: ${Number(info.totalAmount).toFixed(2)}`}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* CRM section */}
           <section>

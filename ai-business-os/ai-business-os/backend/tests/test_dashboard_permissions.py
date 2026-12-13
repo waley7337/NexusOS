@@ -64,9 +64,10 @@ EXPECTED = {
         "crm": {"customerCount", "openLeadCount"},
         "projects": ALL_FIELDS["projects"],
     },
-    # reports.view already exposes finance, CRM and inventory aggregates via
-    # /reports/summary; projects.read + tasks.read; no employees.read.
-    "Viewer": {k: v for k, v in ALL_FIELDS.items() if k != "hr"},
+    # reports.view exposes CRM and inventory aggregates via /reports/summary;
+    # projects.read + tasks.read; no employees.read. No finance permission, so
+    # no finance section (SEC-4: reports.view no longer grants money).
+    "Viewer": {k: v for k, v in ALL_FIELDS.items() if k not in ("hr", "finance")},
 }
 
 
@@ -261,8 +262,15 @@ def test_restricted_role_never_sees_other_tenant_data(client: TestClient):
     tenant_a = _register(client, "tenanta")
     _sent_invoice(client, tenant_a["headers"], "999.00")
 
-    data, _ = _metrics_as(client, "Viewer")
+    # Viewer no longer has a finance section (SEC-4); check finance isolation
+    # with a role that has one, and keep Viewer for the remaining figures.
+    data, _ = _metrics_as(client, "Manager")
     assert data["finance"]["openInvoiceCount"] == 0
     assert data["finance"]["outstandingAmount"] in ("0", "0.00")
+    assert data["crm"]["customerCount"] == 0
+    assert "999" not in str(data)
+
+    data, _ = _metrics_as(client, "Viewer")
+    assert "finance" not in data
     assert data["crm"]["customerCount"] == 0
     assert "999" not in str(data)
