@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 export const contactFormSchema = z.object({
   customerId: z.string().uuid("Select a customer"),
