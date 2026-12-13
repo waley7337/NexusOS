@@ -144,6 +144,27 @@ class Payment(Base, TenantBusinessMixin):
             unique=True,
             postgresql_where=text("provider_payment_id IS NOT NULL"),
         ),
+        # Database backstops for Stripe Checkout, created by migration
+        # c6d7e8f9a0b1. Declared here so autogenerate never proposes dropping
+        # them: at most one pending provider payment per invoice, and one
+        # payment row per Checkout session.
+        Index(
+            "ix_payments_company_invoice_pending_provider_uq",
+            "company_id",
+            "invoice_id",
+            unique=True,
+            postgresql_where=text(
+                "source = 'PROVIDER' AND status = 'PENDING' "
+                "AND deleted_at IS NULL AND is_active = true"
+            ),
+        ),
+        Index(
+            "ix_payments_provider_checkout_session_id_uq",
+            "provider",
+            "provider_checkout_session_id",
+            unique=True,
+            postgresql_where=text("provider_checkout_session_id IS NOT NULL"),
+        ),
         ForeignKeyConstraint(
             ["created_by", "company_id"], ["users.id", "users.company_id"],
             name="fk_payments_created_by_tenant_scoped", ondelete="RESTRICT",
