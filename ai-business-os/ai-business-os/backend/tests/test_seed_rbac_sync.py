@@ -142,3 +142,39 @@ def test_expand_owner_includes_all_employee_permissions():
         "employees.delete",
     ):
         assert perm in names
+
+
+@pytest.mark.asyncio
+async def test_run_seed_dry_run_reports_changes_without_writing(monkeypatch):
+    """Release step `migrate.sh check` relies on this: a dry run must report
+    exactly what a real run would add, and leave the database unchanged."""
+    from sqlalchemy import delete, func
+
+    import app.db.seed as seed_mod
+    from app.models import Permission
+
+    engine = create_async_engine(TEST_DB, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(seed_mod, "AsyncSessionLocal", factory)
+    probe = "attendance.read_team"
+    try:
+        await seed_mod.run_seed()  # baseline: catalog complete
+        async with factory() as s:
+            # Simulate data restored from before a module existed: one
+            # permission (and with it, its system-role grants) missing.
+            await s.execute(delete(Permission).where(Permission.name == probe))
+            await s.commit()
+            grants_before = (await s.execute(select(func.count()).select_from(role_permissions))).scalar_one()
+
+        created, added = await seed_mod.run_seed(dry_run=True)
+        assert created == 1
+        async with factory() as s:
+            assert (await s.execute(select(Permission).where(Permission.name == probe))).first() is None
+            assert (await s.execute(select(func.count()).select_from(role_permissions))).scalar_one() == grants_before
+
+        created2, added2 = await seed_mod.run_seed()  # the real run applies what the dry run reported
+        assert (created2, added2) == (created, added)
+        assert await seed_mod.run_seed(dry_run=True) == (0, 0)
+    finally:
+        await seed_mod.run_seed()
+        await engine.dispose()
