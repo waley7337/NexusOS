@@ -167,6 +167,25 @@ def test_production_pipeline_still_redacts_sensitive_kwargs(production_json_logg
     assert "RuntimeError" in event["exception"]
 
 
+def test_exception_traceback_and_event_text_scrub_credentials(production_json_logging):
+    marker = "synth" + "-log-audit-fixture"
+
+    def emit():
+        try:
+            raise RuntimeError(f"database failed: postgresql://audit:{marker}@db.invalid/nexus")
+        except RuntimeError:
+            structlog.get_logger("test.audit").exception(
+                "unhandled_error", upstream_message=f"token={marker}"
+            )
+
+    event = _capture_stdout_json_lines(emit)[0]
+    assert marker not in event["exception"]
+    assert marker not in event["upstream_message"]
+    assert "RuntimeError" in event["exception"]
+    assert "db.invalid" in event["exception"]
+    assert "REDACTED" in event["upstream_message"]
+
+
 def test_production_pipeline_correlates_request_id_via_contextvars(production_json_logging):
     """`RequestContextMiddleware` binds `request_id` into structlog
     contextvars before the route runs; the exception log line must still

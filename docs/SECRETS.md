@@ -9,17 +9,17 @@ Companion to [SECURITY.md](SECURITY.md) (architecture) and [../SECURITY.md](../S
 
 ## 1. What belongs where
 
-| Secret / config | Local development | Production backend (Railway API) | Frontend (Vercel) |
+| Secret / config | Local development | Production backend (Render API) | Frontend (Vercel) |
 |-----------------|-------------------|----------------------------------|-------------------|
-| `SECRET_KEY` (JWT) | Backend `.env` | Railway service env | **Do not store** |
-| `DATABASE_URL` / DB passwords | Backend `.env` or Compose | Railway / managed DB | **Do not store** |
-| `REDIS_URL` / Redis passwords | Backend `.env` or Compose | Railway | **Do not store** |
-| `OPENAI_API_KEY` | Backend `.env` | Railway (optional until AI enabled) | **Do not store** |
-| `STRIPE_PLATFORM_SECRET_KEY`, webhook secrets | Backend `.env` | Railway | **Do not store** |
-| `STRIPE_PLATFORM_PUBLISHABLE_KEY` | Backend `.env` (server returns it) | Railway | Optional; prefer API-delivered `publishableKey` |
-| `RESEND_API_KEY` / SMTP | Backend `.env` | Railway | **Do not store** |
+| `SECRET_KEY` (JWT) | Backend `.env` | Render service environment | **Do not store** |
+| `DATABASE_URL` / DB passwords | Backend `.env` or Compose | Render environment / Neon | **Do not store** |
+| `REDIS_URL` / Redis passwords | Backend `.env` or Compose | Render | **Do not store** |
+| `OPENAI_API_KEY` | Backend `.env` | Render (optional until AI enabled) | **Do not store** |
+| `STRIPE_PLATFORM_SECRET_KEY`, webhook secrets | Backend `.env` | Render | **Do not store** |
+| `STRIPE_PLATFORM_PUBLISHABLE_KEY` | Backend `.env` (server returns it) | Render | Optional; prefer API-delivered `publishableKey` |
+| `RESEND_API_KEY` / SMTP | Backend `.env` | Render | **Do not store** |
 | `VITE_API_BASE_URL` | Frontend `.env` / `.env.local` | n/a | Vercel (public URL to API) |
-| `CORS_ORIGINS`, `FRONTEND_URL`, feature flags | Backend `.env` | Railway | Not required on FE |
+| `CORS_ORIGINS`, `FRONTEND_URL`, feature flags | Backend `.env` | Render | Not required on FE |
 
 FastAPI loads settings from the process environment / backend `.env` via `app.core.config.Settings` (`pydantic-settings`). Stripe secret fields use `SecretStr`. OpenAI calls run only in backend services.
 
@@ -46,7 +46,7 @@ chmod 600 .env.local ai-business-os/ai-business-os/frontend/.env.local
 
 ## 3. Frontend (`VITE_*`) rules
 
-Vite **embeds** any `VITE_*` value into client JavaScript at build time.
+The Vite configuration injects only the explicitly selected public variable. Its value must be an HTTP(S) URL or a relative API path without credentials, query parameters, or a fragment.
 
 Allowed today:
 
@@ -70,13 +70,13 @@ Ignored patterns (root and nested app `.gitignore`):
 
 Tracked templates only: `**/.env.example`.
 
-If a real secret ever appears in Git history: **rotate the credential first**, then plan history cleanup separately (requires explicit approval). Deleting the file from `HEAD` does not revoke it.
+Treat a real secret in any published Git ref, PR attachment, log or artifact as compromised. Record only the provider, location and credential category. Coordinate revocation or rotation with the owner before changing active credentials. Update application secrets at the provider, verify with a scoped smoke test, then retire the old credential. Plan any Git history cleanup separately with explicit approval.
 
 ---
 
 ## 5. Production checklist (manual)
 
-### Railway (API / backend service)
+### Render (API / backend service)
 
 Set at least:
 
@@ -96,7 +96,7 @@ Keep:
 
 - `VITE_API_BASE_URL` → production API origin (e.g. `https://api.example.com/api/v1`)
 
-Remove from the frontend project if present (they belong on Railway only):
+Remove from the frontend project if present (they belong in the backend service environment):
 
 - `SECRET_KEY`, `DATABASE_*`, `PG*`, `POSTGRES_*`, `REDIS*`, `STRIPE_*SECRET*`, `STRIPE_*WEBHOOK*`, legacy `STRIPE_SECRET_KEY`
 
@@ -104,7 +104,9 @@ Publishable Stripe keys are public by design; still prefer serving them from the
 
 ### GitHub Actions
 
-CI may use **known test placeholders** (e.g. denylisted `SECRET_KEY` for pytest). Those must never match production.
+CI uses isolated test credentials. Production credentials belong in the hosting provider or GitHub Actions Secrets and must never appear in committed workflow configuration.
+
+Gitleaks scans pushed and proposed commit ranges with findings fully redacted. A manual run also scans the current checkout. Install the optional local hook with `pre-commit install`. Review any scanner allowlist changes before merging, and require the secret-scan check in branch rules to enforce it.
 
 ---
 

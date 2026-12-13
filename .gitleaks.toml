@@ -1,0 +1,17 @@
+title = "NexusOS secret scanning"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "nexusos-authenticated-datastore-uri"
+description = "Credential-bearing PostgreSQL or Redis URL"
+regex = '''(?i)(?:postgres(?:ql)?(?:\+asyncpg)?|rediss?)://[^\s:/@<>{}]+:([^\s/@<>{}]+)@[^\s/<>{}]+'''
+secretGroup = 1
+
+[[rules.allowlists]]
+description = "Exact development and CI database fixtures"
+condition = "AND"
+regexTarget = "match"
+paths = ['''(^|/)(\.env\.example|docker-compose\.ya?ml|ci\.ya?ml|tests/.+\.py)$''']
+regexes = ['''(?i)^(?:postgres(?:ql)?(?:\+asyncpg)?|rediss?)://(?:nexus:nexus|user:(?:pass|password)|USER:PASSWORD)@(?:localhost|127\.0\.0\.1|postgres|db)(?::[0-9]+)?$''']
