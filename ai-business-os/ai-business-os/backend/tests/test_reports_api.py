@@ -68,7 +68,7 @@ def _make_customer(client: TestClient, headers: dict) -> str:
     email = f"{os.urandom(4).hex()}@customer.example.com"
     res = client.post(
         _CUSTOMERS, headers=headers,
-        json={"name": name, "email": email},
+        json={"companyName": name, "email": email},
     )
     assert res.status_code == 201, res.text
     return res.json()["data"]["id"]
@@ -89,12 +89,16 @@ class TestReportsSummary:
         res = client.get(_SUMMARY, headers=user["headers"])
         assert res.status_code == 200
         data = res.json()["data"]
-        # All major sections must be present
-        assert "invoices" in data
-        assert "payments" in data
-        assert "crm" in data
-        assert "inventory" in data
-        assert "periodDays" in data or "period" in data or "fromDate" in data or True
+        # Contract of GET /reports/summary (app/api/v1/reports.py), unchanged since 0fab09a.
+        assert set(data) == {"period", "finance", "crm", "inventory"}
+        assert set(data["period"]) == {"fromDate", "toDate"}
+        assert set(data["finance"]) == {"invoicesByStatus", "paymentsCollected"}
+        assert set(data["finance"]["paymentsCollected"]) == {"count", "netPaid"}
+        assert set(data["crm"]) == {"customerCount", "openLeadCount", "openDealCount"}
+        assert set(data["inventory"]) == {"lowStockCount"}
+        # Default period is the last 30 days ending today.
+        assert data["period"]["toDate"] == date.today().isoformat()
+        assert data["period"]["fromDate"] == (date.today() - timedelta(days=30)).isoformat()
 
     def test_empty_tenant_returns_valid_summary(self, client: TestClient):
         """A brand-new company with no data should return all-zero summary, not error."""
@@ -102,9 +106,11 @@ class TestReportsSummary:
         res = client.get(_SUMMARY, headers=user["headers"])
         assert res.status_code == 200
         data = res.json()["data"]
-        # All keys should be zero / empty, not missing
-        assert "invoices" in data
-        assert "payments" in data
+        # All keys present and zero / empty, not missing
+        assert data["finance"]["invoicesByStatus"] == {}
+        assert data["finance"]["paymentsCollected"] == {"count": 0, "netPaid": "0"}
+        assert data["crm"] == {"customerCount": 0, "openLeadCount": 0, "openDealCount": 0}
+        assert data["inventory"] == {"lowStockCount": 0}
 
     def test_date_filter_applies(self, client: TestClient):
         user = _register(client, "rs-date")
@@ -157,10 +163,9 @@ class TestReportsTenantIsolation:
         summary_a = client.get(_SUMMARY, headers=user_a["headers"]).json()["data"]
         summary_b = client.get(_SUMMARY, headers=user_b["headers"]).json()["data"]
 
-        # B has no customers — their CRM total should be < A's
-        crm_a = summary_a.get("crm", {}).get("totalCustomers", 0)
-        crm_b = summary_b.get("crm", {}).get("totalCustomers", 0)
-        assert crm_a >= crm_b  # A has at least 1 customer; B has 0
+        # A has exactly its one customer; B sees none of it.
+        assert summary_a["crm"]["customerCount"] == 1
+        assert summary_b["crm"]["customerCount"] == 0
 
     def test_no_cross_tenant_invoice_leakage(self, client: TestClient):
         """Invoice totals from tenant A must not appear in tenant B's report."""
@@ -169,7 +174,7 @@ class TestReportsTenantIsolation:
 
         # Create an invoice for A
         cust_id = _make_customer(client, user_a["headers"])
-        client.post(
+        inv = client.post(
             _INVOICES,
             headers=user_a["headers"],
             json={
@@ -177,19 +182,17 @@ class TestReportsTenantIsolation:
                 "invoiceNumber": f"INV-{os.urandom(4).hex()}",
                 "issueDate": date.today().isoformat(),
                 "dueDate": (date.today() + timedelta(days=30)).isoformat(),
-                "lineItems": [{"description": "Test", "quantity": 1, "unitPrice": "500.00"}],
+                "items": [{"description": "Test", "quantity": 1, "unitPrice": "500.00"}],
             },
         )
+        assert inv.status_code == 201, inv.text
 
         summary_a = client.get(_SUMMARY, headers=user_a["headers"]).json()["data"]
         summary_b = client.get(_SUMMARY, headers=user_b["headers"]).json()["data"]
 
         # A has at least one invoice; B should have zero
         invoices_a = sum(
-            v.get("count", 0) for v in summary_a.get("invoices", {}).values()
+            v["count"] for v in summary_a["finance"]["invoicesByStatus"].values()
         )
-        invoices_b = sum(
-            v.get("count", 0) for v in summary_b.get("invoices", {}).values()
-        )
-        assert invoices_a >= 1
-        assert invoices_b == 0
+        assert invoices_a == 1
+        assert summary_b["finance"]["invoicesByStatus"] == {}
