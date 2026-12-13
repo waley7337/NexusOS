@@ -1,7 +1,14 @@
-# Local environment overrides (keep templates)
+# Local environment / secrets (keep templates only)
 .env
 .env.*
+.env.backup
+.env*.backup
+*.pem
+*.p12
 !.env.example
 
-# Vercel CLI project link metadata
+# Vercel CLI project link metadata (may contain tokens)
 .vercel/
+
+# OS / editor
+.DS_Store
